@@ -32,7 +32,7 @@ pub fn draw(f: &mut Frame, area: Rect, app: &App) {
         (None, _) => "proceso".to_owned(),
     };
     let mut block = panel_block(
-        &ellipsize(&title, usize::from(area.width).saturating_sub(18)),
+        &ellipsize(&title, usize::from(area.width).saturating_sub(19)),
         BORDER,
         TEXT,
     );

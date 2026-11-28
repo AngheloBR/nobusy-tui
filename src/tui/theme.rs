@@ -7,8 +7,6 @@ pub const MUTED: Color = Color::Rgb(148, 163, 184);
 pub const DIM: Color = Color::Rgb(100, 116, 139);
 pub const FAINT: Color = Color::Rgb(51, 65, 85);
 pub const BORDER: Color = Color::Rgb(51, 65, 85);
-pub const KEY_BG: Color = Color::Rgb(30, 41, 59);
-pub const DARK: Color = Color::Rgb(15, 23, 42);
 pub const IDLE_DIGITS: Color = Color::Rgb(71, 85, 105);
 
 pub const OK: Color = Color::Rgb(52, 211, 153);
@@ -31,8 +29,4 @@ pub fn fg(c: Color) -> Style {
 
 pub fn bold(c: Color) -> Style {
     Style::new().fg(c).add_modifier(Modifier::BOLD)
-}
-
-pub fn pill(fg: Color, bg: Color) -> Style {
-    Style::new().fg(fg).bg(bg).add_modifier(Modifier::BOLD)
 }

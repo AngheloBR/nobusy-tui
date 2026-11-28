@@ -210,6 +210,10 @@ pub fn wrap(text: &str, max: usize) -> Vec<String> {
             if !cur.is_empty() {
                 lines.push(std::mem::take(&mut cur));
             }
+            if head.is_empty() {
+                // Un solo carácter más ancho que `max`: se emite igual para avanzar.
+                head.extend(word.chars().next());
+            }
             word = word[head.len()..].to_owned();
             lines.push(head);
         }
@@ -501,6 +505,8 @@ mod tests {
         assert_eq!(wrap("", 5), [""]);
         // Una palabra más larga que la línea se parte.
         assert_eq!(wrap("abcdefgh", 3), ["abc", "def", "gh"]);
+        // Carácter de ancho 2 con max = 1: avanza de uno en uno en vez de colgarse.
+        assert_eq!(wrap("日本", 1), ["日", "本"]);
         for l in wrap(
             "node --max-old-space-size=4096 --inspect=0.0.0.0:9229 server.js",
             16,
