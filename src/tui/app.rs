@@ -61,9 +61,11 @@ impl Source for ProcSource {
 pub enum Modal {
     Help,
     Details,
-    /// Pide confirmación antes de enviar `sig` al proceso.
+    /// Pide confirmación antes de enviar `sig` al proceso. `identity` es la del
+    /// proceso que vio el usuario: si al confirmar cambió, el pid es de otro.
     Confirm {
         pid: u32,
+        identity: Option<u64>,
         comm: String,
         ports: Vec<u16>,
         sig: Sig,
@@ -184,7 +186,8 @@ impl App {
         } else if self.modal.is_some() {
             self.on_key_modal(k.code, now);
         } else if self.editing {
-            self.on_key_search(k.code);
+            let atajo = ctrl || k.modifiers.contains(KeyModifiers::ALT);
+            self.on_key_search(k.code, atajo);
         } else if !ctrl {
             self.on_key_list(k.code, now);
         }
@@ -319,8 +322,10 @@ impl App {
         }
     }
 
-    fn on_key_search(&mut self, code: KeyCode) {
+    /// `atajo`: la tecla lleva Ctrl o Alt, así que no es texto.
+    fn on_key_search(&mut self, code: KeyCode, atajo: bool) {
         match code {
+            KeyCode::Char(_) if atajo => {}
             KeyCode::Char(c) => {
                 self.query.get_or_insert_with(String::new).push(c);
                 self.reselect();
@@ -366,15 +371,17 @@ impl App {
             }
             Some(Modal::Confirm {
                 pid,
+                identity,
                 comm,
                 ports,
                 sig,
             }) => match code {
-                KeyCode::Enter => self.start_close(pid, comm, ports, sig, now),
+                KeyCode::Enter => self.confirm(pid, identity, comm, ports, sig, now),
                 KeyCode::Esc | KeyCode::Char('n') => {}
                 _ => {
                     self.modal = Some(Modal::Confirm {
                         pid,
+                        identity,
                         comm,
                         ports,
                         sig,
@@ -424,10 +431,38 @@ impl App {
         let ports = self.snap.ports_of(pid);
         self.modal = Some(Modal::Confirm {
             pid,
+            identity: self.killer.identity(pid),
             comm: owner.info.comm,
             ports,
             sig,
         });
+    }
+
+    /// Enter en `Confirm`: solo señala si el pid sigue siendo el proceso que vio el usuario.
+    fn confirm(
+        &mut self,
+        pid: u32,
+        identity: Option<u64>,
+        comm: String,
+        ports: Vec<u16>,
+        sig: Sig,
+        now: Instant,
+    ) {
+        if identity.is_none() || self.killer.identity(pid) != identity {
+            self.already_closed(&comm, &ports, now);
+        } else {
+            self.start_close(pid, comm, ports, sig, now);
+        }
+    }
+
+    /// El proceso original ya salió (su pid, si existe, es de otro): no se envía nada.
+    fn already_closed(&mut self, comm: &str, ports: &[u16], now: Instant) {
+        self.refresh(now);
+        self.say(
+            format!("✓ {} · {comm} ya había cerrado", libres(ports)),
+            Level::Ok,
+            now,
+        );
     }
 
     fn start_close(&mut self, pid: u32, comm: String, ports: Vec<u16>, sig: Sig, now: Instant) {
@@ -458,14 +493,7 @@ impl App {
                 })
             }
             // El original ya salió: el pid, si existe, es de otro proceso.
-            Err(KillError::Gone) => {
-                self.say(
-                    format!("✓ {} · {comm} ya había cerrado", libres(&ports)),
-                    Level::Ok,
-                    now,
-                );
-                self.refresh(now);
-            }
+            Err(KillError::Gone) => self.already_closed(&comm, &ports, now),
             Err(e) => self.say(e.to_string(), Level::Err, now),
         }
     }
@@ -494,12 +522,25 @@ impl App {
                     Sig::Term => "cerró limpio",
                     Sig::Kill => "forzado",
                 };
-                let texto = format!(
-                    "✓ {} · {comm} {como} en {:.1}s",
-                    libres(&ports),
-                    d.as_secs_f64()
-                );
-                self.say(texto, Level::Ok, now);
+                let ocupados: Vec<u16> = ports
+                    .iter()
+                    .copied()
+                    .filter(|&p| !self.snap.by_port(p).is_empty())
+                    .collect();
+                if ocupados.is_empty() {
+                    let texto = format!(
+                        "✓ {} · {comm} {como} en {:.1}s",
+                        libres(&ports),
+                        d.as_secs_f64()
+                    );
+                    self.say(texto, Level::Ok, now);
+                } else {
+                    self.say(
+                        format!("{comm} cerró, pero {}", siguen_ocupados(&ocupados)),
+                        Level::Warn,
+                        now,
+                    );
+                }
             }
             CloseState::TimedOut => match closer.sig {
                 Sig::Term => {
@@ -531,6 +572,20 @@ impl App {
                 now,
             );
         }
+    }
+}
+
+/// "el puerto 3000 sigue ocupado" / "los puertos 3000, 3001 siguen ocupados".
+fn siguen_ocupados(ports: &[u16]) -> String {
+    let lista = ports
+        .iter()
+        .map(u16::to_string)
+        .collect::<Vec<_>>()
+        .join(", ");
+    if ports.len() == 1 {
+        format!("el puerto {lista} sigue ocupado")
+    } else {
+        format!("los puertos {lista} siguen ocupados")
     }
 }
 
@@ -643,7 +698,7 @@ pub mod tests_support {
 mod tests {
     use std::{cell::RefCell, rc::Rc};
 
-    use ratatui::crossterm::event::{KeyCode, KeyModifiers};
+    use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
     use super::tests_support::*;
     use super::*;
@@ -851,9 +906,9 @@ mod tests {
 
     #[test]
     fn confirmar_cierre_limpio() {
-        let (mut app, _s, killer, _r, now) = app(vec![node(3000)]);
+        let (mut app, snap, killer, _r, now) = app(vec![node(3000)]);
         // alive: sigue vivo en la primera consulta y sale en la segunda.
-        let killer2 = killer.clone().with_alive(&[true, false]);
+        let killer2 = killer.with_alive(&[true, false]);
         pulsa(&mut app, now, &[KeyCode::Char('k')]);
         // Pedir confirmación no envía nada.
         assert!(killer2.sent().is_empty());
@@ -862,11 +917,90 @@ mod tests {
         assert!(matches!(app.modal, Some(Modal::Closing { .. })));
         assert!(app.tick(now + Duration::from_millis(500)));
         assert!(matches!(app.modal, Some(Modal::Closing { .. })));
+        // El puerto se libera al salir el proceso.
+        snap.borrow_mut().listeners.clear();
         app.tick(now + REFRESH);
         assert!(app.modal.is_none());
         let t = app.toast(now + REFRESH).unwrap();
         assert_eq!(t.level, Level::Ok);
         assert_eq!(t.text, "✓ puerto 3000 libre · node cerró limpio en 1.0s");
+    }
+
+    #[test]
+    fn cerro_pero_el_puerto_sigue_ocupado() {
+        // 3000 queda en la foto tras salir el proceso (otro lo retomó).
+        let (mut app, _s, killer, _r, now) = app(vec![node(3000)]);
+        let _killer = killer.with_alive(&[false]);
+        pulsa(&mut app, now, &[KeyCode::Char('k'), KeyCode::Enter]);
+        app.tick(now + REFRESH);
+        assert!(app.modal.is_none());
+        let t = app.toast(now + REFRESH).unwrap();
+        assert_eq!(
+            (t.level, t.text.as_str()),
+            (Level::Warn, "node cerró, pero el puerto 3000 sigue ocupado")
+        );
+    }
+
+    #[test]
+    fn confirmar_no_cierra_pid_reutilizado() {
+        for tecla in ['k', 'K'] {
+            let (mut app, _s, killer, _r, now) = app(vec![node(3000)]);
+            pulsa(&mut app, now, &[KeyCode::Char(tecla)]);
+            assert!(matches!(app.modal, Some(Modal::Confirm { .. })));
+            // El original sale y otro proceso hereda el pid mientras se confirma.
+            killer.set_identity(Some(2));
+            app.tick(now + REFRESH);
+            pulsa(&mut app, now + REFRESH, &[KeyCode::Enter]);
+            assert!(killer.sent().is_empty(), "tecla {tecla}");
+            assert!(app.modal.is_none());
+            let t = app.toast(now + REFRESH).unwrap();
+            assert_eq!(
+                (t.level, t.text.as_str()),
+                (Level::Ok, "✓ puerto 3000 libre · node ya había cerrado")
+            );
+        }
+    }
+
+    #[test]
+    fn confirmar_sin_identidad_no_envia() {
+        let (mut app, _s, killer, _r, now) = app(vec![node(3000)]);
+        killer.set_identity(None);
+        pulsa(&mut app, now, &[KeyCode::Char('K'), KeyCode::Enter]);
+        assert!(killer.sent().is_empty());
+        assert!(app.modal.is_none());
+    }
+
+    #[test]
+    fn confirm_mantiene_pid_aunque_cambie_la_seleccion() {
+        let mut otro = node(8080);
+        otro.owner.as_mut().unwrap().info.pid = 777;
+        let mut bajo = node(22);
+        bajo.owner.as_mut().unwrap().info.pid = 555;
+        let (mut app, snap, killer, _r, now) = app(vec![node(3000), otro]);
+        pulsa(&mut app, now, &[KeyCode::Char('k')]);
+        // Aparece un puerto más bajo y 3000 desaparece: la selección salta a otro pid.
+        {
+            let mut s = snap.borrow_mut();
+            s.listeners.push(bajo);
+            s.listeners.retain(|l| l.port != 3000);
+            s.listeners.sort_by_key(Listener::key);
+        }
+        app.tick(now + REFRESH);
+        assert_ne!(app.selected().unwrap().port, 3000);
+        pulsa(&mut app, now + REFRESH, &[KeyCode::Enter]);
+        assert_eq!(killer.sent(), vec![(4242, Sig::Term)]);
+    }
+
+    #[test]
+    fn buscando_no_escribe_caracteres_con_ctrl_o_alt() {
+        let (mut app, _s, _k, _r, now) = app(vec![node(3000)]);
+        pulsa(&mut app, now, &[KeyCode::Char('/')]);
+        for m in [KeyModifiers::CONTROL, KeyModifiers::ALT] {
+            app.on_key(KeyEvent::new(KeyCode::Char('a'), m), now);
+        }
+        assert_eq!(app.query.as_deref(), Some(""));
+        app.on_key(KeyEvent::new(KeyCode::Char('A'), KeyModifiers::SHIFT), now);
+        assert_eq!(app.query.as_deref(), Some("A"));
     }
 
     #[test]
@@ -907,12 +1041,13 @@ mod tests {
 
     #[test]
     fn forzar_tras_term_sale_forzado() {
-        let (mut app, _s, killer, _r, now) = app(vec![node(3000)]);
-        let _ = killer.clone().with_alive(&[true, false]);
+        let (mut app, snap, killer, _r, now) = app(vec![node(3000)]);
+        let _killer = killer.with_alive(&[true, false]);
         pulsa(&mut app, now, &[KeyCode::Char('k'), KeyCode::Enter]);
         app.tick(now + TERM_WAIT);
         let t1 = now + TERM_WAIT;
         pulsa(&mut app, t1, &[KeyCode::Enter]);
+        snap.borrow_mut().listeners.clear();
         app.tick(t1 + Duration::from_millis(300));
         assert!(app.modal.is_none());
         assert_eq!(
