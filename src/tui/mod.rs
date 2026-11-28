@@ -11,6 +11,8 @@ mod layout;
 mod panels;
 #[cfg(test)]
 mod snapshot;
+#[cfg(test)]
+mod svg;
 mod theme;
 mod ui;
 

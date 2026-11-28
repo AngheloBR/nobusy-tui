@@ -392,3 +392,268 @@ fn layout_corta_en_el_minimo() {
     assert!(layout::compute(Rect::new(0, 0, MIN_W, MIN_H - 1)).is_none());
     assert!(layout::compute(Rect::new(0, 0, MIN_W, MIN_H)).is_some());
 }
+
+// ───────────────────── capturas del README (docs/*.svg) ─────────────────────
+
+mod docs {
+    //! `cargo test snapshots -- --ignored` reescribe `docs/tui*.svg` y `docs/cli.svg`.
+    //! Todos los datos son ficticios: procesos y rutas inventados, nunca los de la máquina.
+
+    use std::time::{Duration, Instant};
+
+    use jiff::{SignedDuration, Timestamp};
+    use ratatui::{
+        Terminal,
+        backend::TestBackend,
+        buffer::Buffer,
+        crossterm::event::KeyCode,
+        layout::Rect,
+        style::{Color, Style},
+    };
+
+    use super::super::{
+        app::{
+            App, REFRESH,
+            tests_support::{ME, app, key, listener, snapshot},
+        },
+        svg,
+        theme::{MUTED, OK, TEXT, WARN},
+        ui::{self, Chrome},
+    };
+    use crate::{
+        APP_NAME, model::Listener, net::Scope, proc::Usage, report::port_line, sampler::Sampler,
+    };
+
+    /// Un proceso inventado: puerto, programa, pid, usuario, línea de comandos y carpeta.
+    struct Fake {
+        port: u16,
+        comm: &'static str,
+        pid: u32,
+        uid: u32,
+        user: &'static str,
+        service: &'static str,
+        cmdline: &'static str,
+        cwd: &'static str,
+        scope: Scope,
+        horas: i64,
+        conns: usize,
+    }
+
+    const PROYECTO: &str = "/home/anghelo/Proyectos/mi-app";
+
+    fn fakes() -> Vec<Fake> {
+        vec![
+            Fake {
+                port: 3000,
+                comm: "node",
+                pid: 4242,
+                uid: ME,
+                user: "anghelo",
+                service: "dev server",
+                cmdline: "node server.js",
+                cwd: PROYECTO,
+                scope: Scope::Local,
+                horas: 2,
+                conns: 3,
+            },
+            Fake {
+                port: 5173,
+                comm: "vite",
+                pid: 4310,
+                uid: ME,
+                user: "anghelo",
+                service: "Vite",
+                cmdline: "node /home/anghelo/Proyectos/mi-app/node_modules/.bin/vite --host",
+                cwd: PROYECTO,
+                scope: Scope::Network,
+                horas: 1,
+                conns: 1,
+            },
+            Fake {
+                port: 5432,
+                comm: "postgres",
+                pid: 900,
+                uid: 26,
+                user: "postgres",
+                service: "PostgreSQL",
+                cmdline: "/usr/bin/postgres -D /var/lib/pgsql/data",
+                cwd: "/var/lib/pgsql/data",
+                scope: Scope::Local,
+                horas: 30,
+                conns: 4,
+            },
+            Fake {
+                port: 6379,
+                comm: "redis-server",
+                pid: 1175,
+                uid: ME,
+                user: "anghelo",
+                service: "Redis",
+                cmdline: "redis-server 127.0.0.1:6379",
+                cwd: "/home/anghelo/Proyectos/mi-app/.cache",
+                scope: Scope::Local,
+                horas: 5,
+                conns: 2,
+            },
+            Fake {
+                port: 8000,
+                comm: "python3",
+                pid: 5120,
+                uid: ME,
+                user: "anghelo",
+                service: "dev server",
+                cmdline: "python3 -m http.server 8000",
+                cwd: "/home/anghelo/Proyectos/mi-app/dist",
+                scope: Scope::Network,
+                horas: 0,
+                conns: 0,
+            },
+        ]
+    }
+
+    fn listeners() -> Vec<Listener> {
+        let mut ls: Vec<Listener> = fakes()
+            .into_iter()
+            .map(|f| {
+                let mut l = listener(f.port, Some(f.comm), f.uid, f.scope);
+                l.service = Some(f.service);
+                l.user = Some(f.user.into());
+                if let Some(o) = &mut l.owner {
+                    o.info.pid = f.pid;
+                    o.info.cmdline = f.cmdline.into();
+                    o.info.cwd = Some(f.cwd.into());
+                    o.info.started = Some(Timestamp::now() - SignedDuration::from_hours(f.horas));
+                    o.conns = f.conns;
+                }
+                l
+            })
+            .collect();
+        // ssh: escucha en la red y su dueño es de root, así que no se ve (candado).
+        let mut ssh = listener(22, None, 0, Scope::Network);
+        ssh.service = Some("SSH");
+        ssh.user = Some("root".into());
+        ls.push(ssh);
+        ls
+    }
+
+    /// App con la fixture y la selección en node (:3000), con ~40 puntos de CPU y RAM.
+    fn demo_app() -> (App, Instant) {
+        let (mut a, _, _, _, now) = app(listeners());
+        // La fila 0 es ssh: una flecha abajo deja node seleccionado.
+        a.on_key(key(KeyCode::Down), now);
+        let now = now + REFRESH;
+        a.tick(now);
+        a.sampler = Some(historial(4242, now));
+        (a, now)
+    }
+
+    /// Historial inventado y determinista: CPU con picos, RAM subiendo despacio.
+    fn historial(pid: u32, now: Instant) -> Sampler {
+        const HZ: u64 = 100;
+        let mut s = Sampler::new(pid, HZ);
+        let (mut ticks, mut rss) = (1_000u64, 150u64 << 20);
+        let t0 = now - Duration::from_secs(41);
+        for i in 0..41u64 {
+            let onda = ((i as f64 / 4.0).sin() + 1.0) * 9.0;
+            let pico = if i % 13 == 7 { 30.0 } else { 0.0 };
+            let cpu = 3.0 + onda + pico + (i * 7 % 5) as f64;
+            ticks += (cpu * HZ as f64 / 100.0).round() as u64;
+            rss += (i * 37 % 11 + 3) * (1 << 17);
+            s.push(
+                Usage {
+                    cpu_ticks: ticks,
+                    rss_bytes: rss,
+                },
+                t0 + Duration::from_secs(i),
+            );
+        }
+        s
+    }
+
+    /// La hora es la real al generar: «desde» y «hace 2 h» de las tarjetas salen del reloj
+    /// del sistema, y con una hora fija la captura se contradiría a sí misma.
+    fn chrome() -> Chrome {
+        Chrome {
+            time: ui::clock(Some(Timestamp::now())),
+            env: "X11 · kitty".into(),
+        }
+    }
+
+    fn draw(app: &App, w: u16, h: u16, now: Instant) -> Buffer {
+        let Ok(mut t) = Terminal::new(TestBackend::new(w, h));
+        let _ = t.draw(|f| ui::draw(f, app, &chrome(), now));
+        t.backend().buffer().clone()
+    }
+
+    /// Terminal con comandos y su salida real, en colores de la paleta.
+    fn shell(lines: &[(&str, Color)], w: u16) -> Buffer {
+        let h = u16::try_from(lines.len() + 2).unwrap_or(10);
+        let mut b = Buffer::empty(Rect::new(0, 0, w, h));
+        for (i, (text, color)) in lines.iter().enumerate() {
+            let y = u16::try_from(i + 1).unwrap_or(0);
+            if let Some(cmd) = text.strip_prefix("$ ") {
+                b.set_string(1, y, "$ ", Style::new().fg(OK));
+                b.set_string(3, y, cmd, Style::new().fg(TEXT));
+            } else {
+                b.set_string(1, y, text, Style::new().fg(*color));
+            }
+        }
+        let y = u16::try_from(lines.len() + 1).unwrap_or(0);
+        b.set_string(1, y, "$ ", Style::new().fg(OK));
+        b
+    }
+
+    fn write(name: &str, svg: &str) {
+        let path = format!("{}/docs/{name}", env!("CARGO_MANIFEST_DIR"));
+        if let Err(e) = std::fs::write(&path, svg) {
+            panic!("{path}: {e}");
+        }
+    }
+
+    #[test]
+    fn demo_dibuja_en_todos_los_tamanos() {
+        let (a, now) = demo_app();
+        assert_eq!(a.selected().map(|l| l.port), Some(3000));
+        assert_eq!(a.sampler.as_ref().map(|s| s.cpu().len()), Some(40));
+        for (w, h) in [(60, 15), (70, 18), (140, 40), (220, 60)] {
+            let _ = draw(&a, w, h, now);
+        }
+    }
+
+    #[test]
+    #[ignore = "regenera docs/tui*.svg y docs/cli.svg"]
+    fn snapshots() {
+        let name = APP_NAME;
+        let (mut a, now) = demo_app();
+        write("tui.svg", &svg::to_svg(&draw(&a, 140, 40, now), name));
+        write(
+            "tui-compacto.svg",
+            &svg::to_svg(&draw(&a, 70, 18, now), name),
+        );
+
+        // Cierre en curso: SIGTERM enviado hace 2,5 s, a mitad de la barra de 5 s.
+        a.on_key(key(KeyCode::Char('k')), now);
+        a.on_key(key(KeyCode::Enter), now);
+        let medio = now + Duration::from_millis(2500);
+        write(
+            "tui-cerrar.svg",
+            &svg::to_svg(&draw(&a, 120, 34, medio), name),
+        );
+
+        let snap = snapshot(listeners());
+        let (ocupado, _) = port_line(&snap, 3000);
+        let (libre, _) = port_line(&snap, 3001);
+        let buf = shell(
+            &[
+                (&format!("$ {name} 3000"), TEXT),
+                (&ocupado, WARN),
+                ("$ echo $?", TEXT),
+                ("1", MUTED),
+                (&format!("$ {name} 3001"), TEXT),
+                (&libre, OK),
+            ],
+            80,
+        );
+        write("cli.svg", &svg::to_svg(&buf, name));
+    }
+}
