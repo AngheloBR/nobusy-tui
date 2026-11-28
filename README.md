@@ -8,8 +8,8 @@ A terminal app that shows which process listens on each port, with its program, 
 and live CPU/RAM, and lets you close it safely. It reads `/proc` directly: no `ss`, no `lsof`,
 no root required.
 
+[![crates.io](https://img.shields.io/crates/v/nobusy-tui?logo=rust&color=a78bfa&label=crates.io)](https://crates.io/crates/nobusy-tui)
 [![CI](https://github.com/AngheloBR/nobusy-tui/actions/workflows/ci.yml/badge.svg)](https://github.com/AngheloBR/nobusy-tui/actions/workflows/ci.yml)
-[![crates.io](https://badgen.net/crates/v/nobusy-tui)](https://crates.io/crates/nobusy-tui)
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-22d3ee)](#license)
 
 [Español](README.es.md) · English
