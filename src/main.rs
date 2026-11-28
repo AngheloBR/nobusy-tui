@@ -3,6 +3,8 @@ mod cli;
 mod model;
 #[allow(unused_imports)] // Socket y parse_table: reexportados para la TUI
 mod net;
+#[allow(dead_code)] // se usa a partir de la Task 11
+mod notify;
 #[allow(dead_code, unused_imports)] // cierre y uso (kill, usage): Task 9 y siguientes
 mod proc;
 mod report;
@@ -11,6 +13,8 @@ mod sampler;
 mod services;
 #[cfg(test)]
 mod testdir;
+#[allow(dead_code)] // se usa a partir de la Task 11
+mod tui;
 
 use std::{io::IsTerminal, path::Path, process::ExitCode};
 
