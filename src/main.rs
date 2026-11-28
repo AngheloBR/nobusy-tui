@@ -1,10 +1,10 @@
 #[allow(dead_code)] // se usa a partir de la Task 7
 mod model;
-#[allow(dead_code, unused_imports)] // se usa a partir de la Task 5
+#[allow(dead_code, unused_imports)] // se usa a partir de la Task 7
 mod net;
-#[allow(dead_code, unused_imports)] // se usa a partir de la Task 5
+#[allow(dead_code, unused_imports)] // se usa a partir de la Task 7
 mod proc;
-#[allow(dead_code)] // se usa a partir de la Task 5
+#[allow(dead_code)] // se usa a partir de la Task 7
 mod services;
 #[cfg(test)]
 mod testdir;

@@ -12,7 +12,7 @@ use crate::{
 #[derive(Debug, Clone, PartialEq)]
 pub struct Owner {
     pub info: ProcInfo,
-    /// Conexiones TCP establecidas en el mismo puerto cuyo socket es del mismo proceso.
+    /// Conexiones TCP establecidas del proceso (sockets establecidos con el mismo PID).
     pub conns: usize,
 }
 
@@ -82,11 +82,11 @@ pub fn collect(proc_root: &Path, passwd: &str) -> Snapshot {
             .clone()
     };
 
-    // Conexiones establecidas por (puerto local, PID dueño del socket).
-    let mut conns: HashMap<(u16, u32), usize> = HashMap::new();
+    // Conexiones establecidas por PID dueño del socket.
+    let mut conns: HashMap<u32, usize> = HashMap::new();
     for s in sockets.iter().filter(|s| s.is_established()) {
         if let Some(&pid) = duenos.get(&s.inode) {
-            *conns.entry((s.local.port(), pid)).or_default() += 1;
+            *conns.entry(pid).or_default() += 1;
         }
     }
 
@@ -99,7 +99,7 @@ pub fn collect(proc_root: &Path, passwd: &str) -> Snapshot {
                 .get(&s.inode)
                 .and_then(|&pid| info_de(pid))
                 .map(|info| Owner {
-                    conns: conns.get(&(port, info.pid)).copied().unwrap_or(0),
+                    conns: conns.get(&info.pid).copied().unwrap_or(0),
                     info,
                 });
             Listener {
@@ -131,12 +131,8 @@ impl Filter {
     const ORDEN: [Filter; 4] = [Filter::All, Filter::Mine, Filter::System, Filter::Exposed];
 
     pub fn next(self) -> Self {
-        match self {
-            Filter::All => Filter::Mine,
-            Filter::Mine => Filter::System,
-            Filter::System => Filter::Exposed,
-            Filter::Exposed => Filter::All,
-        }
+        let i = Self::ORDEN.iter().position(|&f| f == self).unwrap_or(0);
+        Self::ORDEN[(i + 1) % Self::ORDEN.len()]
     }
 
     pub fn label(self) -> &'static str {
@@ -212,6 +208,22 @@ mod tests {
         assert_eq!(l.uid, 1000);
         // La conexión establecida no es un listener.
         assert_eq!(snap.listeners.len(), 2);
+    }
+
+    #[test]
+    fn conns_se_cuentan_por_pid_no_por_puerto() {
+        // Dos listeners de 4242 (:3000 y :8080) y dos conexiones establecidas suyas:
+        // una entrante a :3000 (123457) y una saliente 127.0.0.1:50000 -> :5432 (123459).
+        let extra = "   3: 0100007F:1F90 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 123460 1 0000000000000000 100 0 0 10 0\n   4: 0100007F:C350 0100007F:1538 01 00000000:00000000 00:00000000 00000000  1000        0 123459 1 0000000000000000 20 4 30 10 -1\n";
+        let t = arbol("model-conns-pid", &format!("{TCP}{extra}"), None);
+        con_node(&t);
+        symlink("socket:[123459]", t.path().join("4242/fd/5")).unwrap();
+        symlink("socket:[123460]", t.path().join("4242/fd/6")).unwrap();
+        let snap = collect(t.path(), PASSWD);
+        for puerto in [3000, 8080] {
+            let o = snap.by_port(puerto)[0].owner.as_ref().unwrap();
+            assert_eq!(o.conns, 2, "puerto {puerto}");
+        }
     }
 
     #[test]
