@@ -6,6 +6,8 @@ mod net;
 #[allow(dead_code, unused_imports)] // cierre y uso (kill, usage): Task 9 y siguientes
 mod proc;
 mod report;
+#[allow(dead_code)] // se usa a partir de la Task 9
+mod sampler;
 mod services;
 #[cfg(test)]
 mod testdir;
