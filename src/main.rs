@@ -1,4 +1,5 @@
 mod cli;
+mod killcmd;
 mod model;
 mod net;
 mod notify;
@@ -18,7 +19,7 @@ use std::{
 
 use anyhow::bail;
 use clap::Parser;
-use cli::Cli;
+use cli::{Cli, Cmd};
 
 /// Nombre único del programa: rutas, título y textos derivan de aquí.
 /// Debe coincidir con `[[bin]] name` en `Cargo.toml` (lo comprueba un test).
@@ -42,6 +43,10 @@ fn main() -> ExitCode {
 fn run() -> anyhow::Result<ExitCode> {
     let cli = Cli::parse();
 
+    if let Some(Cmd::Kill(k)) = cli.cmd {
+        return kill(&k);
+    }
+
     if cli.json || cli.port.is_some() {
         // Sin /etc/passwd legible, los usuarios salen como uid.
         let passwd = std::fs::read_to_string("/etc/passwd").unwrap_or_default();
@@ -60,6 +65,47 @@ fn run() -> anyhow::Result<ExitCode> {
     require_tty()?;
     tui::run()?;
     Ok(ExitCode::SUCCESS)
+}
+
+/// `nobusy kill <puerto>`.
+fn kill(k: &cli::KillArgs) -> anyhow::Result<ExitCode> {
+    let passwd = std::fs::read_to_string("/etc/passwd").unwrap_or_default();
+    let mut collect = || model::collect(Path::new("/proc"), &passwd);
+    let interactiva = io::stdin().is_terminal();
+    let mut ask = |pregunta: &str| -> Option<bool> {
+        if !interactiva {
+            return None;
+        }
+        let mut out = io::stdout().lock();
+        let _ = write!(out, "{pregunta}");
+        let _ = out.flush();
+        let mut linea = String::new();
+        // Ctrl+D o un error de lectura cuentan como «no».
+        Some(
+            io::stdin()
+                .read_line(&mut linea)
+                .is_ok_and(|_| killcmd::es_si(&linea)),
+        )
+    };
+    let opts = killcmd::Opts {
+        port: k.port,
+        yes: k.yes,
+        force: k.force,
+        term_wait: proc::TERM_WAIT,
+        kill_wait: proc::KILL_WAIT,
+    };
+    let mut env = killcmd::Env {
+        collect: &mut collect,
+        killer: &proc::SysKiller,
+        ask: &mut ask,
+    };
+    let code = match killcmd::run(&opts, &mut env, &mut io::stdout().lock()) {
+        Ok(code) => code,
+        // Tubería cerrada (`| head -1`): el resultado ya no le importa a nadie.
+        Err(e) if e.kind() == io::ErrorKind::BrokenPipe => killcmd::OCUPADO,
+        Err(e) => return Err(e.into()),
+    };
+    Ok(ExitCode::from(code))
 }
 
 /// Escribe una línea; si el otro extremo de la tubería se cerró (`| head -1`) no es un error.

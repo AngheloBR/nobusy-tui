@@ -60,7 +60,7 @@ pub fn port_line(snap: &Snapshot, port: u16) -> (String, bool) {
 
 /// Sustituye los caracteres de control por `?`: el nombre de un proceso lo elige
 /// quien lo lanza y no debe poder mover el cursor ni pintar en la terminal.
-fn sanea(texto: &str) -> String {
+pub fn sanea(texto: &str) -> String {
     texto
         .chars()
         .map(|c| if c.is_control() { '?' } else { c })
