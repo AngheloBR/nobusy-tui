@@ -251,12 +251,6 @@ pub mod fake {
             self
         }
 
-        /// Configura la identidad inicial (por defecto `Some(1)`).
-        pub fn with_identity(self, identity: Option<u64>) -> Self {
-            self.0.borrow_mut().identity = identity;
-            self
-        }
-
         /// Cambia la identidad a mitad de test (simula un pid reutilizado).
         pub fn set_identity(&self, identity: Option<u64>) {
             self.0.borrow_mut().identity = identity;

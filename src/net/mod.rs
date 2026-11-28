@@ -3,5 +3,5 @@
 mod parse;
 mod scope;
 
-pub use parse::{Proto, Socket, parse_table, read_all};
+pub use parse::{Proto, read_all};
 pub use scope::{Scope, scope};
