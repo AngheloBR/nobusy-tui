@@ -98,7 +98,8 @@ fn parse_line(linea: &str, proto: Proto) -> Option<Socket> {
 
 /// `IP:PUERTO` en hex. La IP son 8 (IPv4) o 32 (IPv6) dígitos; el kernel
 /// imprime cada palabra de 32 bits en el orden de bytes de la máquina
-/// (little-endian en las plataformas soportadas). El puerto va tal cual.
+/// (`%08X` de un `u32` del host, así que se deshace con `to_ne_bytes`). El
+/// puerto va tal cual.
 fn parse_addr(texto: &str) -> Option<SocketAddr> {
     let (ip, puerto) = texto.split_once(':')?;
     let puerto = u16::from_str_radix(puerto, 16).ok()?;
@@ -107,7 +108,7 @@ fn parse_addr(texto: &str) -> Option<SocketAddr> {
         32 => {
             let mut bytes = [0u8; 16];
             for i in 0..4 {
-                bytes[i * 4..i * 4 + 4].copy_from_slice(&word(&ip[i * 8..i * 8 + 8])?);
+                bytes[i * 4..i * 4 + 4].copy_from_slice(&word(ip.get(i * 8..i * 8 + 8)?)?);
             }
             IpAddr::V6(Ipv6Addr::from(bytes))
         }
@@ -116,9 +117,9 @@ fn parse_addr(texto: &str) -> Option<SocketAddr> {
     Some(SocketAddr::new(ip, puerto))
 }
 
-/// Palabra de 8 dígitos hex impresa en little-endian -> bytes de red.
+/// Palabra de 8 dígitos hex impresa en el orden del host -> bytes de red.
 fn word(hex: &str) -> Option<[u8; 4]> {
-    Some(u32::from_str_radix(hex, 16).ok()?.to_le_bytes())
+    Some(u32::from_str_radix(hex, 16).ok()?.to_ne_bytes())
 }
 
 #[cfg(test)]
@@ -170,6 +171,18 @@ mod tests {
     #[test]
     fn lineas_rotas_se_ignoran() {
         assert!(parse_table("basura\n 0: ZZZ\n", Proto::Tcp).is_empty());
+    }
+
+    #[test]
+    fn direccion_no_ascii_no_entra_en_panico() {
+        // 32 bytes (1 + 15 caracteres de 2 bytes + 1): pasa la comprobación de
+        // longitud y los cortes cada 8 bytes caen dentro de un carácter.
+        let ip = format!("a{}a", "é".repeat(15));
+        assert_eq!(ip.len(), 32);
+        let linea = format!(
+            "   0: {ip}:1F90 00000000000000000000000000000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 333 1 0000000000000000 100 0 0 10 0\n"
+        );
+        assert!(parse_table(&linea, Proto::Tcp).is_empty());
     }
 
     #[test]
