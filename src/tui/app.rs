@@ -449,10 +449,9 @@ impl App {
         sig: Sig,
         now: Instant,
     ) {
-        if identity.is_none() || self.killer.identity(pid) != identity {
-            self.already_closed(&comm, &ports, now);
-        } else {
-            self.start_close(pid, comm, ports, sig, now);
+        match identity {
+            Some(identity) => self.start_close(pid, identity, comm, ports, sig, now),
+            None => self.already_closed(&comm, &ports, now),
         }
     }
 
@@ -487,12 +486,20 @@ impl App {
             .collect()
     }
 
-    fn start_close(&mut self, pid: u32, comm: String, ports: Vec<u16>, sig: Sig, now: Instant) {
+    fn start_close(
+        &mut self,
+        pid: u32,
+        identity: u64,
+        comm: String,
+        ports: Vec<u16>,
+        sig: Sig,
+        now: Instant,
+    ) {
         let wait = match sig {
             Sig::Term => TERM_WAIT,
             Sig::Kill => KILL_WAIT,
         };
-        match Closer::start(&*self.killer, pid, sig, wait, now) {
+        match Closer::start(&*self.killer, pid, identity, sig, wait, now) {
             Ok(closer) => {
                 self.modal = Some(Modal::Closing {
                     closer,
@@ -500,6 +507,8 @@ impl App {
                     ports,
                 })
             }
+            // El pid ya no es el proceso que vio el usuario: no se envió nada.
+            Err(KillError::Gone) => self.already_closed(&comm, &ports, now),
             Err(e) => self.say(e.to_string(), Level::Err, now),
         }
     }
@@ -1176,17 +1185,15 @@ mod tests {
     }
 
     #[test]
-    fn pid_gone_da_error_claro() {
+    fn pid_gone_se_trata_como_ya_cerrado() {
         let (mut app, _s, killer, _r, now) = app(vec![node(3000)]);
         let killer = killer.with_send(Err(crate::proc::KillError::Gone));
         pulsa(&mut app, now, &[KeyCode::Char('k'), KeyCode::Enter]);
         assert_eq!(killer.sent(), vec![(4242, Sig::Term)]);
         assert!(app.modal.is_none());
         let t = app.toast(now).unwrap();
-        assert_eq!(
-            (t.level, t.text.as_str()),
-            (Level::Err, "el proceso ya no existe")
-        );
+        assert_eq!(t.level, Level::Warn);
+        assert!(t.text.starts_with("node ya había cerrado"), "{}", t.text);
     }
 
     #[test]

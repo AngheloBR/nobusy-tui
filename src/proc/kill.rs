@@ -2,7 +2,7 @@
 
 use rustix::{
     io::Errno,
-    process::{Pid, Signal, kill_process},
+    process::{Pid, PidfdFlags, Signal, kill_process, pidfd_open, pidfd_send_signal},
 };
 use std::{
     fmt,
@@ -40,7 +40,9 @@ impl fmt::Display for KillError {
 impl std::error::Error for KillError {}
 
 pub trait Killer {
-    fn send(&self, pid: u32, sig: Sig) -> Result<(), KillError>;
+    /// Envía `sig` solo si `pid` sigue siendo el proceso con esa `identity`;
+    /// si no, `Gone` sin señalar a nadie.
+    fn send(&self, pid: u32, identity: u64, sig: Sig) -> Result<(), KillError>;
     fn alive(&self, pid: u32) -> bool;
     /// Identidad estable del proceso (hora de arranque, campo 22 de `stat`), o
     /// `None` si ya no existe. Distingue al proceso original de un pid reutilizado.
@@ -80,12 +82,20 @@ fn starttime(stat: &str) -> Option<u64> {
 /// Señala procesos reales con `kill(2)`.
 pub struct SysKiller;
 
+fn kill_error(e: Errno) -> KillError {
+    match e {
+        Errno::SRCH => KillError::Gone,
+        Errno::PERM => KillError::Denied,
+        otro => KillError::Other(otro.to_string()),
+    }
+}
+
 impl Killer for SysKiller {
-    fn send(&self, pid: u32, sig: Sig) -> Result<(), KillError> {
+    fn send(&self, raw: u32, identity: u64, sig: Sig) -> Result<(), KillError> {
         // Segunda barrera: aunque el llamador olvide `guard`, nunca se señala
         // 0, 1, a nobusy ni un pid que se convertiría en negativo.
-        guard(pid)?;
-        let pid = i32::try_from(pid)
+        guard(raw)?;
+        let pid = i32::try_from(raw)
             .ok()
             .and_then(Pid::from_raw)
             .ok_or(KillError::Protected)?;
@@ -93,11 +103,24 @@ impl Killer for SysKiller {
             Sig::Term => Signal::TERM,
             Sig::Kill => Signal::KILL,
         };
-        kill_process(pid, signal).map_err(|e| match e {
-            Errno::SRCH => KillError::Gone,
-            Errno::PERM => KillError::Denied,
-            otro => KillError::Other(otro.to_string()),
-        })
+        match pidfd_open(pid, PidfdFlags::empty()) {
+            // El pidfd apunta a un proceso concreto: si la identidad coincide con
+            // él ya abierto, la señal no puede caer en otro aunque el pid se reutilice.
+            Ok(fd) => {
+                if self.identity(raw) != Some(identity) {
+                    return Err(KillError::Gone);
+                }
+                pidfd_send_signal(&fd, signal).map_err(kill_error)
+            }
+            // Kernel sin pidfd (< 5.3): se comprueba la identidad y se usa kill(2).
+            Err(Errno::NOSYS) => {
+                if self.identity(raw) != Some(identity) {
+                    return Err(KillError::Gone);
+                }
+                kill_process(pid, signal).map_err(kill_error)
+            }
+            Err(e) => Err(kill_error(e)),
+        }
     }
 
     fn alive(&self, pid: u32) -> bool {
@@ -127,22 +150,22 @@ pub struct Closer {
     pub sig: Sig,
     started: Instant,
     wait: Duration,
-    identity: Option<u64>,
+    identity: u64,
 }
 
 impl Closer {
-    /// Envía `sig` (tras `guard`) y empieza a contar desde `now`.
+    /// Envía `sig` (tras `guard`) al proceso `pid` con esa `identity` (la que vio
+    /// el usuario) y empieza a contar desde `now`.
     pub fn start(
         k: &dyn Killer,
         pid: u32,
+        identity: u64,
         sig: Sig,
         wait: Duration,
         now: Instant,
     ) -> Result<Closer, KillError> {
         guard(pid)?;
-        // La identidad se toma antes de señalar: es la del proceso que queremos cerrar.
-        let identity = k.identity(pid);
-        k.send(pid, sig)?;
+        k.send(pid, identity, sig)?;
         Ok(Closer {
             pid,
             sig,
@@ -164,7 +187,7 @@ impl Closer {
         if !self.is_original(k) {
             return Err(KillError::Gone);
         }
-        k.send(self.pid, Sig::Kill)?;
+        k.send(self.pid, self.identity, Sig::Kill)?;
         Ok(Closer {
             pid: self.pid,
             sig: Sig::Kill,
@@ -186,7 +209,7 @@ impl Closer {
 
     /// `true` si el pid sigue siendo el proceso original (misma identidad).
     fn is_original(&self, k: &dyn Killer) -> bool {
-        self.identity.is_some() && k.identity(self.pid) == self.identity
+        k.identity(self.pid) == Some(self.identity)
     }
 
     /// Estado del cierre en `now`. Si ya salió (o su pid cambió de dueño) gana a `TimedOut`.
@@ -263,8 +286,11 @@ pub mod fake {
     }
 
     impl Killer for ScriptKiller {
-        fn send(&self, pid: u32, sig: Sig) -> Result<(), KillError> {
+        fn send(&self, pid: u32, identity: u64, sig: Sig) -> Result<(), KillError> {
             let mut s = self.0.borrow_mut();
+            if s.identity != Some(identity) {
+                return Err(KillError::Gone);
+            }
             s.sent.push((pid, sig));
             s.send_result.clone()
         }
@@ -340,13 +366,13 @@ mod tests {
 
     #[test]
     fn syskiller_send_tambien_protege() {
-        assert_eq!(SysKiller.send(1, Sig::Kill), Err(KillError::Protected));
+        assert_eq!(SysKiller.send(1, 1, Sig::Kill), Err(KillError::Protected));
         assert_eq!(
-            SysKiller.send(std::process::id(), Sig::Term),
+            SysKiller.send(std::process::id(), 1, Sig::Term),
             Err(KillError::Protected)
         );
         assert_eq!(
-            SysKiller.send(u32::MAX, Sig::Kill),
+            SysKiller.send(u32::MAX, 1, Sig::Kill),
             Err(KillError::Protected)
         );
     }
@@ -368,7 +394,16 @@ mod tests {
     #[test]
     fn sigterm_cierra_hijo() {
         let mut h = spawn(Command::new("sleep").arg("30"));
-        let c = Closer::start(&SysKiller, h.0.id(), Sig::Term, TERM_WAIT, Instant::now()).unwrap();
+        let id = SysKiller.identity(h.0.id()).unwrap();
+        let c = Closer::start(
+            &SysKiller,
+            h.0.id(),
+            id,
+            Sig::Term,
+            TERM_WAIT,
+            Instant::now(),
+        )
+        .unwrap();
         assert!(matches!(
             esperar(&mut h, &c, Duration::from_secs(2)),
             CloseState::Exited(_)
@@ -396,6 +431,7 @@ mod tests {
         let c = Closer::start(
             &SysKiller,
             pid,
+            SysKiller.identity(pid).unwrap(),
             Sig::Term,
             Duration::from_millis(300),
             Instant::now(),
@@ -418,8 +454,20 @@ mod tests {
         let mut h = spawn(&mut Command::new("true"));
         let pid = h.0.id();
         h.0.wait().unwrap();
-        let r = Closer::start(&SysKiller, pid, Sig::Term, TERM_WAIT, Instant::now());
+        let r = Closer::start(&SysKiller, pid, 1, Sig::Term, TERM_WAIT, Instant::now());
         assert_eq!(r.err(), Some(KillError::Gone));
+    }
+
+    #[test]
+    fn identidad_distinta_no_senala() {
+        // El pid existe pero no es el proceso que vio el usuario: no se toca.
+        let mut h = spawn(Command::new("sleep").arg("30"));
+        let pid = h.0.id();
+        let otra = SysKiller.identity(pid).unwrap() + 1;
+        let r = Closer::start(&SysKiller, pid, otra, Sig::Kill, KILL_WAIT, Instant::now());
+        assert_eq!(r.err(), Some(KillError::Gone));
+        sleep(Duration::from_millis(50));
+        assert!(h.0.try_wait().unwrap().is_none(), "el hijo sigue vivo");
     }
 
     #[test]
@@ -446,7 +494,7 @@ mod tests {
     #[test]
     fn start_rechaza_protegidos_sin_enviar() {
         let k = ScriptKiller::new();
-        let r = Closer::start(&k, 1, Sig::Kill, KILL_WAIT, Instant::now());
+        let r = Closer::start(&k, 1, 1, Sig::Kill, KILL_WAIT, Instant::now());
         assert_eq!(r.err(), Some(KillError::Protected));
         assert!(k.sent().is_empty());
     }
@@ -459,7 +507,7 @@ mod tests {
             KillError::Other("x".into()),
         ] {
             let k = ScriptKiller::new().with_send(Err(e.clone()));
-            let r = Closer::start(&k, 4242, Sig::Term, TERM_WAIT, Instant::now());
+            let r = Closer::start(&k, 4242, 1, Sig::Term, TERM_WAIT, Instant::now());
             assert_eq!(r.err(), Some(e));
             assert_eq!(k.sent(), vec![(4242, Sig::Term)]);
         }
@@ -471,7 +519,7 @@ mod tests {
         let wait = Duration::from_secs(5);
 
         let k = ScriptKiller::new().with_alive(&[true, true, false]);
-        let c = Closer::start(&k, 4242, Sig::Term, wait, t0).unwrap();
+        let c = Closer::start(&k, 4242, 1, Sig::Term, wait, t0).unwrap();
         assert_eq!((c.pid, c.sig), (4242, Sig::Term));
         assert_eq!(k.sent(), vec![(4242, Sig::Term)]);
         let d1 = Duration::from_secs(1);
@@ -486,7 +534,7 @@ mod tests {
     fn pid_reutilizado_cuenta_como_salido() {
         let t0 = Instant::now();
         let k = ScriptKiller::new().with_alive(&[true]);
-        let c = Closer::start(&k, 4242, Sig::Term, TERM_WAIT, t0).unwrap();
+        let c = Closer::start(&k, 4242, 1, Sig::Term, TERM_WAIT, t0).unwrap();
         let d1 = Duration::from_secs(1);
         assert_eq!(c.poll(&k, t0 + d1), CloseState::Waiting(d1));
         // Otro proceso heredó el pid: alive sigue en true, pero no es el original.
@@ -502,7 +550,7 @@ mod tests {
     fn escalate_no_mata_pid_reutilizado() {
         let t0 = Instant::now();
         let k = ScriptKiller::new().with_alive(&[true]);
-        let c = Closer::start(&k, 4242, Sig::Term, TERM_WAIT, t0).unwrap();
+        let c = Closer::start(&k, 4242, 1, Sig::Term, TERM_WAIT, t0).unwrap();
         k.set_identity(Some(2));
         let r = c.escalate(&k, KILL_WAIT, t0 + TERM_WAIT);
         assert_eq!(r.err(), Some(KillError::Gone));
@@ -519,7 +567,7 @@ mod tests {
     fn escalate_manda_kill() {
         let t0 = Instant::now();
         let k = ScriptKiller::new().with_alive(&[true]);
-        let c = Closer::start(&k, 4242, Sig::Term, TERM_WAIT, t0).unwrap();
+        let c = Closer::start(&k, 4242, 1, Sig::Term, TERM_WAIT, t0).unwrap();
         let t1 = t0 + TERM_WAIT;
         let e = c.escalate(&k, KILL_WAIT, t1).unwrap();
         assert_eq!((e.pid, e.sig), (4242, Sig::Kill));
@@ -539,7 +587,7 @@ mod tests {
             sig: Sig::Term,
             started: Instant::now(),
             wait: TERM_WAIT,
-            identity: Some(1),
+            identity: 1,
         };
         assert_eq!(
             c.escalate(&k, KILL_WAIT, Instant::now()).err(),
@@ -579,7 +627,8 @@ mod tests {
         assert!(k.alive(1));
         assert!(!k2.alive(1));
         assert!(!k.alive(1));
-        k.send(7, Sig::Kill).unwrap();
+        k.send(7, 1, Sig::Kill).unwrap();
+        assert_eq!(k.send(7, 2, Sig::Kill), Err(KillError::Gone));
         assert_eq!(k2.sent(), vec![(7, Sig::Kill)]);
     }
 }
