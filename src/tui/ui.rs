@@ -197,34 +197,38 @@ pub fn wrap(text: &str, max: usize) -> Vec<String> {
     let mut lines: Vec<String> = Vec::new();
     let mut cur = String::new();
     for word in text.split_whitespace() {
-        let mut word = word.to_owned();
-        while Span::raw(word.as_str()).width() > max {
-            // Palabra más larga que la línea: se corta por caracteres.
-            let mut head = String::new();
-            for c in word.chars() {
-                if Span::raw(format!("{head}{c}")).width() > max {
-                    break;
-                }
-                head.push(c);
-            }
+        let mut word = word;
+        if Span::raw(word).width() > max {
+            // Palabra más larga que la línea: se corta por caracteres en una sola
+            // pasada (sin recalcular el ancho de lo ya recorrido).
             if !cur.is_empty() {
                 lines.push(std::mem::take(&mut cur));
             }
-            if head.is_empty() {
-                // Un solo carácter más ancho que `max`: se emite igual para avanzar.
-                head.extend(word.chars().next());
+            let (mut start, mut ancho) = (0, 0);
+            for (i, c) in word.char_indices() {
+                let mut buf = [0u8; 4];
+                let w = Span::raw(&*c.encode_utf8(&mut buf)).width();
+                // Un solo carácter más ancho que `max` se emite igual para avanzar.
+                if ancho + w > max && i > start {
+                    lines.push(word[start..i].to_owned());
+                    (start, ancho) = (i, 0);
+                }
+                ancho += w;
             }
-            word = word[head.len()..].to_owned();
-            lines.push(head);
+            word = &word[start..];
+            if ancho > max {
+                lines.push(word.to_owned());
+                continue;
+            }
         }
         let extra = usize::from(!cur.is_empty());
-        if Span::raw(cur.as_str()).width() + extra + Span::raw(word.as_str()).width() > max {
+        if Span::raw(cur.as_str()).width() + extra + Span::raw(word).width() > max {
             lines.push(std::mem::take(&mut cur));
         }
         if !cur.is_empty() {
             cur.push(' ');
         }
-        cur.push_str(&word);
+        cur.push_str(word);
     }
     if !cur.is_empty() || lines.is_empty() {
         lines.push(cur);
@@ -500,6 +504,21 @@ mod tests {
     }
 
     #[test]
+    fn palabra_enorme_es_lineal() {
+        // Un comando de 200 000 caracteres sin espacios no debe tardar.
+        let enorme = "x".repeat(200_000);
+        let t = std::time::Instant::now();
+        let lineas = wrap(&enorme, 60);
+        assert!(
+            t.elapsed() < std::time::Duration::from_secs(1),
+            "{:?}",
+            t.elapsed()
+        );
+        assert_eq!(lineas.len(), 200_000_usize.div_ceil(60));
+        assert_eq!(lineas.concat(), enorme);
+    }
+
+    #[test]
     fn ajuste_de_linea() {
         assert_eq!(wrap("uno dos tres", 7), ["uno dos", "tres"]);
         assert_eq!(wrap("", 5), [""]);
@@ -507,6 +526,10 @@ mod tests {
         assert_eq!(wrap("abcdefgh", 3), ["abc", "def", "gh"]);
         // Carácter de ancho 2 con max = 1: avanza de uno en uno en vez de colgarse.
         assert_eq!(wrap("日本", 1), ["日", "本"]);
+        // Tras partir, el resto se junta con las palabras siguientes si cabe.
+        assert_eq!(wrap("ab abcdefgh x", 3), ["ab", "abc", "def", "gh", "x"]);
+        assert_eq!(wrap("abcdefg h", 3), ["abc", "def", "g h"]);
+        assert_eq!(wrap("a日本b", 2), ["a", "日", "本", "b"]);
         for l in wrap(
             "node --max-old-space-size=4096 --inspect=0.0.0.0:9229 server.js",
             16,
