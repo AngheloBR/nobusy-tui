@@ -146,6 +146,9 @@ nobusy --help | --version
 
 - `nobusy <puerto>` imprime una línea y sale con **0** si nada escucha en ese puerto, o con
   **1** si está ocupado. Un puerto inválido (0 o mayor de 65535) sale con código 2.
+- Códigos de salida: **0** libre (o todo bien), **1** ocupado, **2** uso incorrecto (incluye
+  `nobusy 3000 --json`, que no se pueden combinar), **3** error (el mensaje va a stderr). Un
+  error nunca sale con 1, así que `nobusy 3000 && …` no confunde un fallo con un puerto ocupado.
 - `nobusy --json` imprime una lista de objetos con `proto`, `address`, `port`, `scope`
   (`local` o `network`), `service`, `pid`, `program`, `command`, `cwd`, `user` y `uid`.
   Lo que nobusy no puede ver va como `null`:
@@ -166,6 +169,10 @@ nobusy --help | --version
    hora de inicio), así que un pid reutilizado por otro programa tras salir el original se
    deja en paz.
 5. Nunca envía señales al **PID 1** ni a **sí mismo**.
+
+Si varios procesos comparten el socket (heredado por fork o activación por socket), nobusy
+muestra el de PID más bajo y el diálogo de confirmación siempre dice qué proceso y PID se
+cerrará.
 
 Al terminar, el pie te dice qué quedó libre, o que un puerto sigue ocupado (puede que otro
 proceso lo tenga también).

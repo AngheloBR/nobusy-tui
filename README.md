@@ -145,6 +145,9 @@ nobusy --help | --version
 
 - `nobusy <port>` prints one line and exits **0** if nothing listens on the port, **1** if it
   is busy. An invalid port (0 or above 65535) exits with code 2.
+- Exit codes: **0** free (or all good), **1** busy, **2** wrong usage (including `nobusy 3000
+  --json`, which can't be combined), **3** error (the message goes to stderr). An error never
+  exits with 1, so `nobusy 3000 && …` can't mistake a failure for a busy port.
 - `nobusy --json` prints a list of objects with `proto`, `address`, `port`, `scope`
   (`local` or `network`), `service`, `pid`, `program`, `command`, `cwd`, `user` and `uid`.
   What nobusy can't see is `null`:
@@ -164,6 +167,10 @@ nobusy --help | --version
 4. Before each signal it checks that the pid is **still the same process** you saw (same
    start time), so a pid reused by something else after the original exited is left alone.
 5. It never signals **PID 1** or **itself**.
+
+If several processes share the socket (inherited through a fork, or socket activation),
+nobusy shows the one with the lowest PID, and the confirmation dialog always says which
+process and PID will be closed.
 
 When it ends, the footer tells you what was freed, or that a port is still busy (another
 process may hold it too).
