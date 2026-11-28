@@ -38,11 +38,18 @@ pub fn draw(f: &mut Frame, area: Rect, app: &App, modal: &Modal, now: Instant) {
             comm,
             ports,
             sig,
+            origin,
             ..
         } => {
             let kill = *sig == Sig::Kill;
             let mut lines = vec![Line::default()];
             lines.extend(question(comm, *pid, ports, text_w));
+            if let Some(o) = origin {
+                lines.push(Line::default());
+                lines.extend(note(&format!("⚠ {}.", o.warning()), text_w, WARN));
+                let puerto = ports.first().copied().unwrap_or(0);
+                lines.extend(note(&format!("Mejor: {}", o.advice(puerto)), text_w, MUTED));
+            }
             if kill {
                 lines.push(Line::default());
                 lines.extend(note(
@@ -256,7 +263,7 @@ fn details(f: &mut Frame, area: Rect, app: &App, w: u16) {
         Some(o) => {
             let i = &o.info;
             // Alto que queda para el comando una vez puestas las demás filas y el pie.
-            let fixed = 1 + 7 + 1 + 1 + 2;
+            let fixed = 1 + 7 + 1 + 1 + 2 + usize::from(i.origin.is_some());
             let room = usize::from(area.height).saturating_sub(fixed).max(1);
             let mut cmd = wrap(&i.cmdline, text_w);
             if cmd.len() > room {
@@ -275,6 +282,9 @@ fn details(f: &mut Frame, area: Rect, app: &App, w: u16) {
                 .map_or_else(|| "—".to_owned(), |p| tilde(p, home.as_deref()));
             lines.push(row("carpeta", &cwd));
             lines.push(row("puertos", &join(&app.snap.ports_of(i.pid))));
+            if let Some(origen) = &i.origin {
+                lines.push(row("origen", &origen.label()));
+            }
             lines.push(row("pid", &i.pid.to_string()));
             lines.push(row("usuario", &user));
             let since = match i.started {

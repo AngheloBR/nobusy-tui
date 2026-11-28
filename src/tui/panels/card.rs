@@ -111,8 +111,14 @@ fn rows(l: &Listener, value_w: usize, sudo: bool) -> Vec<Line<'static>> {
         1 => "1 activa".to_owned(),
         n => format!("{n} activas"),
     };
-    vec![
-        row("servicio", service),
+    let mut lines = vec![row("servicio", service)];
+    if let Some(origen) = &i.origin {
+        lines.push(row(
+            "origen",
+            Span::styled(ellipsize(&origen.label(), value_w), fg(WARN)),
+        ));
+    }
+    lines.extend([
         row("comando", text(&ellipsize(&i.cmdline, value_w))),
         row("carpeta", text(&ellipsize_start(&cwd, value_w))),
         Line::default(),
@@ -120,5 +126,6 @@ fn rows(l: &Listener, value_w: usize, sudo: bool) -> Vec<Line<'static>> {
         row("usuario", text(&user)),
         row("desde", text(&since)),
         row("conexiones", text(&conns)),
-    ]
+    ]);
+    lines
 }

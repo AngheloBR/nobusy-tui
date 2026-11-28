@@ -5,6 +5,8 @@ use std::{
 
 use jiff::{SignedDuration, Timestamp};
 
+use super::origin::{Origin, origin};
+
 /// Datos estáticos de un proceso.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ProcInfo {
@@ -16,6 +18,8 @@ pub struct ProcInfo {
     pub started: Option<Timestamp>,
     /// Instante de arranque en ticks crudos (campo 22 de `stat`): identifica al proceso.
     pub starttime: u64,
+    /// Servicio de systemd o contenedor del que forma parte, si lo hay.
+    pub origin: Option<Origin>,
 }
 
 /// Uso acumulado de un proceso.
@@ -72,6 +76,7 @@ pub fn info(proc_root: &Path, pid: u32, boot: Option<Timestamp>, hz: u64) -> Opt
         .ok()?;
 
     let started = boot.and_then(|b| started_at(b, starttime, hz));
+    let origin = origin(proc_root, pid, &comm);
 
     Some(ProcInfo {
         pid,
@@ -81,6 +86,7 @@ pub fn info(proc_root: &Path, pid: u32, boot: Option<Timestamp>, hz: u64) -> Opt
         uid,
         started,
         starttime,
+        origin,
     })
 }
 

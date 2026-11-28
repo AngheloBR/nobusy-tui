@@ -13,7 +13,10 @@ use crate::{
     model::{self, Filter, Listener, Snapshot},
     net::Proto,
     notify::Notifier,
-    proc::{self, CloseState, Closer, KILL_WAIT, KillError, Killer, Sig, TERM_WAIT, Usage, guard},
+    proc::{
+        self, CloseState, Closer, KILL_WAIT, KillError, Killer, Origin, Sig, TERM_WAIT, Usage,
+        guard,
+    },
     sampler::Sampler,
 };
 
@@ -69,6 +72,8 @@ pub enum Modal {
         comm: String,
         ports: Vec<u16>,
         sig: Sig,
+        /// Servicio o contenedor: el modal avisa y sugiere la forma correcta.
+        origin: Option<Origin>,
     },
     /// Señal enviada; se espera a que el proceso salga.
     Closing {
@@ -375,6 +380,7 @@ impl App {
                 comm,
                 ports,
                 sig,
+                origin,
             }) => match code {
                 KeyCode::Enter => self.confirm(pid, identity, comm, ports, sig, now),
                 KeyCode::Esc | KeyCode::Char('n') => {}
@@ -385,6 +391,7 @@ impl App {
                         comm,
                         ports,
                         sig,
+                        origin,
                     })
                 }
             },
@@ -436,6 +443,7 @@ impl App {
             comm: owner.info.comm,
             ports,
             sig,
+            origin: owner.info.origin,
         });
     }
 
@@ -713,6 +721,7 @@ pub mod tests_support {
                     started: None,
                     // Coincide con la identidad por defecto de `ScriptKiller`.
                     starttime: 1,
+                    origin: None,
                 },
                 conns: 0,
             }),

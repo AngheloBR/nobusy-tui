@@ -19,7 +19,7 @@ use super::{
 use crate::{
     model::Listener,
     net::Scope,
-    proc::{KILL_WAIT, TERM_WAIT},
+    proc::{KILL_WAIT, Origin, TERM_WAIT},
 };
 
 /// Dibuja `app` en un buffer `w`×`h` y lo devuelve como texto (una línea por fila).
@@ -205,6 +205,33 @@ fn modal_confirmar() {
     // También cabe en la terminal mínima.
     let s = render(&a, 60, 15, now);
     assert!(s.contains("Libera: 3000, 3001"), "{s}");
+}
+
+#[test]
+fn origen_en_tarjeta_y_al_confirmar() {
+    let mut nginx = listener(8080, Some("nginx"), ME, Scope::Network);
+    if let Some(o) = &mut nginx.owner {
+        o.info.origin = Some(Origin::Service {
+            unit: "nginx.service".into(),
+            user: false,
+        });
+    }
+    let (mut a, _, _, _, now) = app(vec![nginx]);
+    let s = render(&a, 120, 34, now);
+    assert!(s.contains("origen     nginx.service"), "{s}");
+    a.on_key(key(KeyCode::Char('k')), now);
+    let s = render(&a, 100, 30, now);
+    assert!(
+        s.contains("⚠ nginx.service es un servicio de systemd"),
+        "{s}"
+    );
+    assert!(
+        s.contains("Mejor: sudo systemctl stop nginx.service"),
+        "{s}"
+    );
+    // En la terminal mínima el aviso se ajusta sin romper el modal.
+    let s = render(&a, 60, 15, now);
+    assert!(s.contains("⏎ cerrar"), "{s}");
 }
 
 #[test]

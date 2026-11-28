@@ -6,6 +6,7 @@ use crate::{
     APP_NAME,
     model::{Listener, Snapshot},
     net::Scope,
+    proc::Origin,
 };
 
 /// Una línea para `nobusy <puerto>` y si el puerto está ocupado.
@@ -31,7 +32,15 @@ pub fn port_line(snap: &Snapshot, port: u16) -> (String, bool) {
 
     let dueno = ls.iter().find_map(|l| l.owner.as_ref());
     let quien = match dueno {
-        Some(o) => format!("{} (pid {})", sanea(&o.info.comm), o.info.pid),
+        Some(o) => match &o.info.origin {
+            Some(origen) => format!(
+                "{} (pid {}) · {}",
+                sanea(&o.info.comm),
+                o.info.pid,
+                sanea(&origen.label())
+            ),
+            None => format!("{} (pid {})", sanea(&o.info.comm), o.info.pid),
+        },
         None => match &first.user {
             Some(u) => format!("de sistema (usuario {})", sanea(u)),
             None => format!("de sistema (uid {})", first.uid),
@@ -72,6 +81,21 @@ struct Row<'a> {
     cwd: Option<String>,
     user: Option<&'a str>,
     uid: u32,
+    origin: Option<serde_json::Value>,
+}
+
+/// `{"kind": "service", "unit": "nginx.service", "user": false}`,
+/// `{"kind": "container", "engine": "docker", "id": "…"}` o
+/// `{"kind": "published", "engine": "docker"}`.
+fn origin_json(o: &Origin) -> serde_json::Value {
+    use serde_json::json;
+    match o {
+        Origin::Service { unit, user } => json!({"kind": o.kind(), "unit": unit, "user": user}),
+        Origin::Container { engine, id } => {
+            json!({"kind": o.kind(), "engine": engine.cli(), "id": id})
+        }
+        Origin::Published { engine } => json!({"kind": o.kind(), "engine": engine.cli()}),
+    }
 }
 
 impl<'a> From<&'a Listener> for Row<'a> {
@@ -94,6 +118,7 @@ impl<'a> From<&'a Listener> for Row<'a> {
                 .map(|p| p.display().to_string()),
             user: l.user.as_deref(),
             uid: l.uid,
+            origin: info.and_then(|i| i.origin.as_ref()).map(origin_json),
         }
     }
 }
@@ -120,6 +145,7 @@ mod tests {
                 uid: 1000,
                 started: None,
                 starttime: 1,
+                origin: None,
             },
             conns: 0,
         }
@@ -252,8 +278,8 @@ mod tests {
         let filas = v.as_array().unwrap();
         assert_eq!(filas.len(), 2);
         let claves = [
-            "address", "command", "cwd", "pid", "port", "program", "proto", "scope", "service",
-            "uid", "user",
+            "address", "command", "cwd", "origin", "pid", "port", "program", "proto", "scope",
+            "service", "uid", "user",
         ];
         for f in filas {
             let mut k: Vec<&str> = f.as_object().unwrap().keys().map(String::as_str).collect();
@@ -270,10 +296,45 @@ mod tests {
         assert_eq!(filas[0]["user"], "anghelo");
         assert_eq!(filas[0]["uid"], 1000);
         assert_eq!(filas[1]["scope"], "network");
-        for campo in ["service", "pid", "program", "command", "cwd"] {
+        assert!(filas[0]["origin"].is_null());
+        for campo in ["service", "pid", "program", "command", "cwd", "origin"] {
             assert!(filas[1][campo].is_null(), "{campo}");
         }
         assert_eq!(filas[1]["user"], "root");
+    }
+
+    #[test]
+    fn linea_y_json_con_origen() {
+        let mut o = dueno(80, "nginx");
+        o.info.origin = Some(Origin::Service {
+            unit: "nginx.service".into(),
+            user: false,
+        });
+        let s = snap(vec![listener(Proto::Tcp, "0.0.0.0", 80, 0, Some(o))]);
+        assert_eq!(
+            port_line(&s, 80).0,
+            "80 ocupado · nginx (pid 80) · nginx.service · tcp 0.0.0.0 · red"
+        );
+        let v: serde_json::Value = serde_json::from_str(&json(&s)).unwrap();
+        assert_eq!(
+            v[0]["origin"],
+            serde_json::json!({"kind": "service", "unit": "nginx.service", "user": false})
+        );
+        let c = Origin::Container {
+            engine: crate::proc::origin::Engine::Docker,
+            id: "3f2a1b9c0d4e".into(),
+        };
+        assert_eq!(
+            origin_json(&c),
+            serde_json::json!({"kind": "container", "engine": "docker", "id": "3f2a1b9c0d4e"})
+        );
+        let p = Origin::Published {
+            engine: crate::proc::origin::Engine::Podman,
+        };
+        assert_eq!(
+            origin_json(&p),
+            serde_json::json!({"kind": "published", "engine": "podman"})
+        );
     }
 
     #[test]

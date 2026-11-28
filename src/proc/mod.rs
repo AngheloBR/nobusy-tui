@@ -2,6 +2,7 @@
 
 mod info;
 pub mod kill;
+pub mod origin;
 mod owners;
 mod users;
 
@@ -9,6 +10,7 @@ pub use info::{ProcInfo, Usage, boot_time, clock_hz, info, usage};
 pub use kill::{
     CloseState, Closer, KILL_WAIT, KillError, Killer, Sig, SysKiller, TERM_WAIT, guard,
 };
+pub use origin::Origin;
 pub use owners::owners;
 pub use users::user_name;
 
