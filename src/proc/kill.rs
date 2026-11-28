@@ -42,6 +42,9 @@ impl std::error::Error for KillError {}
 pub trait Killer {
     fn send(&self, pid: u32, sig: Sig) -> Result<(), KillError>;
     fn alive(&self, pid: u32) -> bool;
+    /// Identidad estable del proceso (hora de arranque, campo 22 de `stat`), o
+    /// `None` si ya no existe. Distingue al proceso original de un pid reutilizado.
+    fn identity(&self, pid: u32) -> Option<u64>;
 }
 
 /// Espera tras SIGTERM antes de ofrecer el cierre forzado.
@@ -65,6 +68,13 @@ fn estado_vivo(stat: &str) -> bool {
     stat.rfind(')')
         .and_then(|i| stat[i + 1..].trim_start().chars().next())
         .is_some_and(|estado| estado != 'Z')
+}
+
+/// Hora de arranque (campo 22) del contenido de `/proc/<pid>/stat`.
+fn starttime(stat: &str) -> Option<u64> {
+    // Tras el último `)` los campos empiezan en el 3 (estado); el 22 es el 20.º.
+    let resto = &stat[stat.rfind(')')? + 1..];
+    resto.split_whitespace().nth(22 - 3)?.parse().ok()
 }
 
 /// Señala procesos reales con `kill(2)`.
@@ -93,6 +103,12 @@ impl Killer for SysKiller {
     fn alive(&self, pid: u32) -> bool {
         std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|s| estado_vivo(&s))
     }
+
+    fn identity(&self, pid: u32) -> Option<u64> {
+        std::fs::read_to_string(format!("/proc/{pid}/stat"))
+            .ok()
+            .and_then(|s| starttime(&s))
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -111,6 +127,7 @@ pub struct Closer {
     pub sig: Sig,
     started: Instant,
     wait: Duration,
+    identity: Option<u64>,
 }
 
 impl Closer {
@@ -123,19 +140,50 @@ impl Closer {
         now: Instant,
     ) -> Result<Closer, KillError> {
         guard(pid)?;
+        // La identidad se toma antes de señalar: es la del proceso que queremos cerrar.
+        let identity = k.identity(pid);
         k.send(pid, sig)?;
         Ok(Closer {
             pid,
             sig,
             started: now,
             wait,
+            identity,
         })
     }
 
-    /// Estado del cierre en `now`. Si ya salió gana a `TimedOut`.
+    /// Pasa a SIGKILL sobre el mismo proceso. Si ya no es el original
+    /// (salió y su pid pudo reutilizarse) devuelve `Gone` sin enviar nada.
+    pub fn escalate(
+        &self,
+        k: &dyn Killer,
+        wait: Duration,
+        now: Instant,
+    ) -> Result<Closer, KillError> {
+        guard(self.pid)?;
+        if !self.is_original(k) {
+            return Err(KillError::Gone);
+        }
+        k.send(self.pid, Sig::Kill)?;
+        Ok(Closer {
+            pid: self.pid,
+            sig: Sig::Kill,
+            started: now,
+            wait,
+            identity: self.identity,
+        })
+    }
+
+    /// `true` si el pid sigue siendo el proceso original (misma identidad).
+    fn is_original(&self, k: &dyn Killer) -> bool {
+        self.identity.is_some() && k.identity(self.pid) == self.identity
+    }
+
+    /// Estado del cierre en `now`. Si ya salió (o su pid cambió de dueño) gana a `TimedOut`.
     pub fn poll(&self, k: &dyn Killer, now: Instant) -> CloseState {
         let elapsed = now.saturating_duration_since(self.started);
-        if !k.alive(self.pid) {
+        // Si el pid ya es de otro proceso, el original salió aunque `alive` diga true.
+        if !self.is_original(k) || !k.alive(self.pid) {
             CloseState::Exited(elapsed)
         } else if elapsed >= self.wait {
             CloseState::TimedOut
@@ -156,6 +204,7 @@ pub mod fake {
         last: bool,
         send_result: Result<(), KillError>,
         sent: Vec<(u32, Sig)>,
+        identity: Option<u64>,
     }
 
     /// `Killer` guionizado. Es `Clone` y comparte estado: el test conserva un
@@ -165,6 +214,7 @@ pub mod fake {
     ///   última respuesta entregada, y si nunca hubo ninguna devuelve `false`.
     /// - `send` registra `(pid, sig)` y devuelve el resultado configurado
     ///   (`Ok(())` por defecto).
+    /// - `identity` devuelve la identidad configurada (`Some(1)` por defecto).
     #[derive(Clone)]
     pub struct ScriptKiller(Rc<RefCell<State>>);
 
@@ -175,6 +225,7 @@ pub mod fake {
                 last: false,
                 send_result: Ok(()),
                 sent: Vec::new(),
+                identity: Some(1),
             })))
         }
 
@@ -188,6 +239,17 @@ pub mod fake {
         pub fn with_send(self, result: Result<(), KillError>) -> Self {
             self.0.borrow_mut().send_result = result;
             self
+        }
+
+        /// Configura la identidad inicial (por defecto `Some(1)`).
+        pub fn with_identity(self, identity: Option<u64>) -> Self {
+            self.0.borrow_mut().identity = identity;
+            self
+        }
+
+        /// Cambia la identidad a mitad de test (simula un pid reutilizado).
+        pub fn set_identity(&self, identity: Option<u64>) {
+            self.0.borrow_mut().identity = identity;
         }
 
         /// Señales enviadas hasta ahora, en orden.
@@ -209,6 +271,10 @@ pub mod fake {
                 s.last = a;
             }
             s.last
+        }
+
+        fn identity(&self, _pid: u32) -> Option<u64> {
+            self.0.borrow().identity
         }
     }
 }
@@ -335,7 +401,8 @@ mod tests {
         let _ = h.0.try_wait();
         assert_eq!(c.poll(&SysKiller, Instant::now()), CloseState::TimedOut);
 
-        let c = Closer::start(&SysKiller, pid, Sig::Kill, KILL_WAIT, Instant::now()).unwrap();
+        let c = c.escalate(&SysKiller, KILL_WAIT, Instant::now()).unwrap();
+        assert_eq!((c.pid, c.sig), (pid, Sig::Kill));
         assert!(matches!(
             esperar(&mut h, &c, Duration::from_secs(2)),
             CloseState::Exited(_)
@@ -407,9 +474,96 @@ mod tests {
         assert_eq!(c.poll(&k, t0 + d1), CloseState::Waiting(d1));
         // Vivo pero ya pasado el plazo: TimedOut.
         assert_eq!(c.poll(&k, t0 + wait), CloseState::TimedOut);
-        // Terminó justo en el plazo: Exited gana a TimedOut.
-        let d6 = Duration::from_secs(6);
-        assert_eq!(c.poll(&k, t0 + d6), CloseState::Exited(d6));
+        // Sale justo cuando vence el plazo: Exited gana a TimedOut.
+        assert_eq!(c.poll(&k, t0 + wait), CloseState::Exited(wait));
+    }
+
+    #[test]
+    fn pid_reutilizado_cuenta_como_salido() {
+        let t0 = Instant::now();
+        let k = ScriptKiller::new().with_alive(&[true]);
+        let c = Closer::start(&k, 4242, Sig::Term, TERM_WAIT, t0).unwrap();
+        let d1 = Duration::from_secs(1);
+        assert_eq!(c.poll(&k, t0 + d1), CloseState::Waiting(d1));
+        // Otro proceso heredó el pid: alive sigue en true, pero no es el original.
+        k.set_identity(Some(2));
+        let d2 = Duration::from_secs(2);
+        assert_eq!(c.poll(&k, t0 + d2), CloseState::Exited(d2));
+        // Y si ni siquiera se puede leer la identidad, también.
+        k.set_identity(None);
+        assert_eq!(c.poll(&k, t0 + d2), CloseState::Exited(d2));
+    }
+
+    #[test]
+    fn escalate_no_mata_pid_reutilizado() {
+        let t0 = Instant::now();
+        let k = ScriptKiller::new().with_alive(&[true]);
+        let c = Closer::start(&k, 4242, Sig::Term, TERM_WAIT, t0).unwrap();
+        k.set_identity(Some(2));
+        let r = c.escalate(&k, KILL_WAIT, t0 + TERM_WAIT);
+        assert_eq!(r.err(), Some(KillError::Gone));
+        assert_eq!(k.sent(), vec![(4242, Sig::Term)]);
+        k.set_identity(None);
+        assert_eq!(
+            c.escalate(&k, KILL_WAIT, t0 + TERM_WAIT).err(),
+            Some(KillError::Gone)
+        );
+        assert_eq!(k.sent(), vec![(4242, Sig::Term)]);
+    }
+
+    #[test]
+    fn escalate_manda_kill() {
+        let t0 = Instant::now();
+        let k = ScriptKiller::new().with_alive(&[true]);
+        let c = Closer::start(&k, 4242, Sig::Term, TERM_WAIT, t0).unwrap();
+        let t1 = t0 + TERM_WAIT;
+        let e = c.escalate(&k, KILL_WAIT, t1).unwrap();
+        assert_eq!((e.pid, e.sig), (4242, Sig::Kill));
+        assert_eq!(k.sent(), vec![(4242, Sig::Term), (4242, Sig::Kill)]);
+        // El nuevo Closer cuenta desde `t1` con su propio plazo y misma identidad.
+        assert_eq!(e.poll(&k, t1 + KILL_WAIT), CloseState::TimedOut);
+        k.set_identity(Some(2));
+        assert!(matches!(e.poll(&k, t1), CloseState::Exited(_)));
+    }
+
+    #[test]
+    fn escalate_protege_pid_peligroso() {
+        // Aunque un Closer llegara a existir, escalate pasa por guard.
+        let k = ScriptKiller::new();
+        let c = Closer {
+            pid: 1,
+            sig: Sig::Term,
+            started: Instant::now(),
+            wait: TERM_WAIT,
+            identity: Some(1),
+        };
+        assert_eq!(
+            c.escalate(&k, KILL_WAIT, Instant::now()).err(),
+            Some(KillError::Protected)
+        );
+        assert!(k.sent().is_empty());
+    }
+
+    #[test]
+    fn starttime_es_el_campo_22() {
+        let stat = "4242 (no) (de) S 1 4242 4242 0 -1 4194560 100 0 0 0 120 30 0 0 20 0 1 0 250050 1000000 100 18446744073709551615\n";
+        assert_eq!(starttime(stat), Some(250050));
+        assert_eq!(starttime("basura"), None);
+        assert_eq!(starttime("1 (a) S 1 2"), None);
+    }
+
+    #[test]
+    fn identity_real_distingue_procesos() {
+        let mut a = spawn(Command::new("sleep").arg("30"));
+        let b = spawn(Command::new("sleep").arg("30"));
+        let ia = SysKiller.identity(a.0.id());
+        assert!(ia.is_some());
+        assert_eq!(ia, SysKiller.identity(a.0.id()));
+        assert!(SysKiller.identity(b.0.id()).is_some());
+        a.0.kill().unwrap();
+        a.0.wait().unwrap();
+        assert_eq!(SysKiller.identity(a.0.id()), None);
+        assert_eq!(SysKiller.identity(0), None);
     }
 
     #[test]
