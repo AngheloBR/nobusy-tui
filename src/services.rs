@@ -51,7 +51,7 @@ const TABLE: &[(u16, Option<Proto>, &str)] = &[
     (8086, Some(Proto::Tcp), "InfluxDB"),
     (8384, Some(Proto::Tcp), "Syncthing"),
     (8888, Some(Proto::Tcp), "Jupyter"),
-    (9090, Some(Proto::Tcp), "Prometheus"),
+    (9090, Some(Proto::Tcp), "Cockpit / Prometheus"),
     (9092, Some(Proto::Tcp), "Kafka"),
     (9200, Some(Proto::Tcp), "Elasticsearch"),
     (9229, Some(Proto::Tcp), "Node inspector"),

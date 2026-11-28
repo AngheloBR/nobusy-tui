@@ -8,16 +8,14 @@ pub use info::{ProcInfo, Usage, boot_time, clock_hz, info, usage};
 pub use owners::owners;
 pub use users::user_name;
 
+/// Utilidades de prueba compartidas con otros módulos.
 #[cfg(test)]
-mod tests {
-    use super::*;
+pub mod fixtures {
     use crate::testdir::TestDir;
-    use std::{fs, os::unix::fs::symlink, path::Path};
-
-    const BOOT: i64 = 1_700_000_000;
+    use std::{fs, os::unix::fs::symlink};
 
     /// Crea `<root>/<pid>/{stat,status,cmdline,cwd,fd/3}` como lo haría el kernel.
-    fn fake_proc(t: &TestDir, pid: u32, comm: &str, cmdline: &[u8], uid: u32) {
+    pub fn fake_proc(t: &TestDir, pid: u32, comm: &str, cmdline: &[u8], uid: u32) {
         let dir = t.path().join(pid.to_string());
         fs::create_dir_all(dir.join("fd")).unwrap();
         // Campos tras `)`: estado(3) ... utime(14)=120 stime(15)=30 ... starttime(22)=250050
@@ -34,6 +32,16 @@ mod tests {
         symlink("/home/u/app", dir.join("cwd")).unwrap();
         symlink("socket:[123456]", dir.join("fd/3")).unwrap();
     }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fixtures::fake_proc;
+    use super::*;
+    use crate::testdir::TestDir;
+    use std::{fs, os::unix::fs::symlink, path::Path};
+
+    const BOOT: i64 = 1_700_000_000;
 
     fn write_boot(t: &TestDir) {
         fs::write(
