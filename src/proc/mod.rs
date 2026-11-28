@@ -1,10 +1,14 @@
 //! Lectura de procesos desde `/proc`: dueños de sockets, información y uso.
 
 mod info;
+pub mod kill;
 mod owners;
 mod users;
 
 pub use info::{ProcInfo, Usage, boot_time, clock_hz, info, usage};
+pub use kill::{
+    CloseState, Closer, KILL_WAIT, KillError, Killer, Sig, SysKiller, TERM_WAIT, guard,
+};
 pub use owners::owners;
 pub use users::user_name;
 
