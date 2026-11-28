@@ -24,6 +24,15 @@ jobs:
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test
 
+  # Versión mínima de Rust que promete el crate (`rust-version` en Cargo.toml).
+  msrv:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@1.88
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo check --locked --all-targets
+
   # Binario estático: debe compilar con musl y no depender de ninguna librería.
   musl:
     runs-on: ubuntu-latest
