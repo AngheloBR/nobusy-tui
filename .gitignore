@@ -3,3 +3,5 @@
 
 # Artefactos locales de herramientas (pueden contener información confidencial)
 /vault/
+/.superpowers/
+/docs/superpowers/
