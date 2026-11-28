@@ -16,7 +16,7 @@ pub struct Cli {
     #[arg(value_parser = clap::value_parser!(u16).range(1..=65535))]
     pub port: Option<u16>,
     /// Imprime todos los puertos en escucha como JSON y sale
-    #[arg(long)]
+    #[arg(long, conflicts_with = "port")]
     pub json: bool,
 }
 
@@ -30,7 +30,7 @@ mod tests {
     }
 
     #[test]
-    fn cli_acepta_puerto_y_json() {
+    fn cli_acepta_puerto_o_json() {
         let c = Cli::try_parse_from(["nobusy", "3000"]).unwrap();
         assert_eq!(c.port, Some(3000));
         assert!(!c.json);
@@ -38,5 +38,12 @@ mod tests {
         assert_eq!(c.port, None);
         assert!(c.json);
         assert!(Cli::try_parse_from(["nobusy", "65536"]).is_err());
+    }
+
+    #[test]
+    fn cli_rechaza_puerto_y_json() {
+        for args in [["nobusy", "3000", "--json"], ["nobusy", "--json", "3000"]] {
+            assert!(Cli::try_parse_from(args).is_err(), "{args:?}");
+        }
     }
 }

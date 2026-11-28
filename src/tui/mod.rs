@@ -3,7 +3,8 @@
 //! - Salida normal: `ratatui::restore()` tras el bucle.
 //! - Panic: `ratatui::try_init()` instala un hook que restaura antes de imprimir.
 //! - Ctrl+C: en raw mode llega como tecla y sale del bucle.
-//! - SIGTERM / SIGHUP / SIGINT: activan `stop` y el bucle sale limpio.
+//! - SIGTERM / SIGHUP / SIGINT: activan `stop` y el bucle sale limpio; una segunda
+//!   señal termina el proceso sin esperar al bucle.
 
 pub mod app;
 mod digits;
@@ -42,6 +43,11 @@ pub fn run() -> anyhow::Result<()> {
         signal_hook::consts::SIGHUP,
         signal_hook::consts::SIGINT,
     ] {
+        // Orden documentado por signal-hook: primero el comportamiento por defecto
+        // condicionado al flag y después el registro. La primera señal activa `stop`
+        // y el bucle sale limpio; una segunda, con el flag ya activo, termina el
+        // proceso aunque el bucle esté bloqueado.
+        signal_hook::flag::register_conditional_default(sig, Arc::clone(&stop))?;
         signal_hook::flag::register(sig, Arc::clone(&stop))?;
     }
 

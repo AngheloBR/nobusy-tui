@@ -31,9 +31,9 @@ pub fn port_line(snap: &Snapshot, port: u16) -> (String, bool) {
 
     let dueno = ls.iter().find_map(|l| l.owner.as_ref());
     let quien = match dueno {
-        Some(o) => format!("{} (pid {})", o.info.comm, o.info.pid),
+        Some(o) => format!("{} (pid {})", sanea(&o.info.comm), o.info.pid),
         None => match &first.user {
-            Some(u) => format!("de sistema (usuario {u})"),
+            Some(u) => format!("de sistema (usuario {})", sanea(u)),
             None => format!("de sistema (uid {})", first.uid),
         },
     };
@@ -47,6 +47,15 @@ pub fn port_line(snap: &Snapshot, port: u16) -> (String, bool) {
         linea.push_str(&format!(" · usa sudo {APP_NAME} para ver el proceso"));
     }
     (linea, true)
+}
+
+/// Sustituye los caracteres de control por `?`: el nombre de un proceso lo elige
+/// quien lo lanza y no debe poder mover el cursor ni pintar en la terminal.
+fn sanea(texto: &str) -> String {
+    texto
+        .chars()
+        .map(|c| if c.is_control() { '?' } else { c })
+        .collect()
 }
 
 /// Fila del JSON: campos fijos; lo desconocido va como `null`.
@@ -161,6 +170,23 @@ mod tests {
                 true
             )
         );
+    }
+
+    #[test]
+    fn linea_sanea_caracteres_de_control() {
+        let s = snap(vec![listener(
+            Proto::Tcp,
+            "127.0.0.1",
+            3000,
+            1000,
+            Some(dueno(4242, "a\x1b[31mb\n")),
+        )]);
+        let (linea, _) = port_line(&s, 3000);
+        assert_eq!(
+            linea,
+            "3000 ocupado · a?[31mb? (pid 4242) · tcp 127.0.0.1 · local"
+        );
+        assert!(!linea.chars().any(char::is_control));
     }
 
     #[test]

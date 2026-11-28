@@ -24,7 +24,22 @@ use cli::Cli;
 /// Debe coincidir con `[[bin]] name` en `Cargo.toml` (lo comprueba un test).
 pub const APP_NAME: &str = "nobusy";
 
-fn main() -> anyhow::Result<ExitCode> {
+/// Códigos de salida: 0 libre (o todo bien), 1 puerto ocupado, 2 uso incorrecto
+/// (lo decide clap) y 3 error interno. El 1 solo significa "ocupado" para que
+/// `nobusy 3000 && …` no confunda un fallo con un puerto en uso.
+const EXIT_ERROR: u8 = 3;
+
+fn main() -> ExitCode {
+    match run() {
+        Ok(code) => code,
+        Err(e) => {
+            eprintln!("{APP_NAME}: {e:#}");
+            ExitCode::from(EXIT_ERROR)
+        }
+    }
+}
+
+fn run() -> anyhow::Result<ExitCode> {
     let cli = Cli::parse();
 
     if cli.json || cli.port.is_some() {
