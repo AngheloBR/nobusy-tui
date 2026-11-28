@@ -27,14 +27,19 @@ The interface text is in Spanish. A Spanish version of this README is in
   user, start time and open connections. Services are named (`SSH`, `PostgreSQL`, `Vite`…).
 - **Close it safely.** `k` asks, sends SIGTERM and waits up to 5 s; only if the process
   ignores it does it offer SIGKILL, again with confirmation. It never touches PID 1 or itself.
+- **Knows services and containers.** If the port belongs to a systemd service
+  (`nginx.service`) or to a Docker/Podman container, nobusy says so and suggests the right
+  command (`sudo systemctl stop nginx.service`, `docker stop 3f2a1b9c0d4e`…). Killing it by
+  hand would not help: systemd may just start it again.
 - **Live CPU and RAM** of the selected process, as sparklines.
 - **Local or exposed at a glance.** `● LOCAL` for loopback, `▲ RED` for sockets reachable from
   the network, and a map of all 65 535 ports with the busy ones marked.
 - **Filters and search.** All · yours · system · exposed, and `/` to search by port or program.
 - **Wait until free.** `w` watches a port and tells you (also with a desktop notification)
   when it is released.
-- **A CLI for scripts.** `nobusy 3000` exits 0 if the port is free and 1 if it is busy;
-  `nobusy --json` lists everything.
+- **A CLI for scripts.** `nobusy kill 3000` frees a port without opening the TUI;
+  `nobusy 3000` exits 0 if the port is free and 1 if it is busy; `nobusy --json` lists
+  everything.
 - **A single static binary.** No Rust, `ss` or `lsof` needed at run time. Linux only.
 
 ## Install
@@ -137,26 +142,37 @@ and the graphs go away, and under 20 rows only the list is left. Minimum 60×15.
 nobusy                          # the TUI
 nobusy 3000                     # is port 3000 free? exit 0 free · 1 busy
 nobusy 3000 && npm run dev      # start only if the port is free
+nobusy kill 3000                # close whatever holds port 3000 (asks first)
+nobusy kill 3000 --yes --force  # no question; SIGKILL if it ignores SIGTERM
 nobusy --json | jq              # every listening port as JSON
 nobusy --help | --version
 ```
 
 ![nobusy 3000 and nobusy 3001 in a terminal](docs/cli.svg)
 
+![nobusy kill 3000 --yes closing node and freeing the port](docs/cli-kill.svg)
+
 - `nobusy <port>` prints one line and exits **0** if nothing listens on the port, **1** if it
   is busy. An invalid port (0 or above 65535) exits with code 2.
 - Exit codes: **0** free (or all good), **1** busy, **2** wrong usage (including `nobusy 3000
   --json`, which can't be combined), **3** error (the message goes to stderr). An error never
   exits with 1, so `nobusy 3000 && …` can't mistake a failure for a busy port.
+- `nobusy kill <port>` shows who holds the port, asks `¿Cerrarlo? [s/N]`, sends SIGTERM and
+  waits up to 5 s. `--yes` (`-y`) skips the question (required when there's no terminal to
+  ask), and `--force` (`-f`) sends SIGKILL if the process ignores SIGTERM. Exit codes: **0**
+  the port ends up free (or already was), **1** still busy, no permission or cancelled,
+  **2** wrong usage, **3** error.
 - `nobusy --json` prints a list of objects with `proto`, `address`, `port`, `scope`
-  (`local` or `network`), `service`, `pid`, `program`, `command`, `cwd`, `user` and `uid`.
-  What nobusy can't see is `null`:
+  (`local` or `network`), `service`, `pid`, `program`, `command`, `cwd`, `user`, `uid` and
+  `origin` (`{"kind": "service", "unit": "nginx.service", "user": false}`,
+  `{"kind": "container", "engine": "docker", "id": "…"}`, `{"kind": "published", "engine":
+  "docker"}` for `docker-proxy`, or `null`). What nobusy can't see is `null`:
 
   ```sh
   nobusy --json | jq -r '.[] | select(.scope == "network") | "\(.port)\t\(.program)"'
   ```
 
-- The TUI needs an interactive terminal; the two CLI modes above do not.
+- The TUI needs an interactive terminal; `nobusy <port>` and `--json` do not.
 
 ## How closing works
 
@@ -165,8 +181,11 @@ nobusy --help | --version
 3. If it is still alive after **5 s**, nobusy offers **SIGKILL**. Nothing is forced without
    your confirmation; `K` skips straight to that confirmation.
 4. Before each signal it checks that the pid is **still the same process** you saw (same
-   start time), so a pid reused by something else after the original exited is left alone.
+   start time) and sends the signal through a **pidfd**, a handle to that exact process, so
+   a pid reused by something else after the original exited is never hit.
 5. It never signals **PID 1** or **itself**.
+6. If the process belongs to a **systemd service** or a **container**, the confirmation
+   warns you and shows the better command.
 
 If several processes share the socket (inherited through a fork, or socket activation),
 nobusy shows the one with the lowest PID, and the confirmation dialog always says which
@@ -186,13 +205,24 @@ another user (`sshd`, `postgres`…) still appears, because the kernel lists eve
 sudo nobusy        # also shows the processes of other users
 ```
 
+If you installed the prebuilt binary in `~/.local/bin`, `sudo nobusy` answers
+`command not found`: sudo only looks in the system folders. Use the full path, or copy the
+binary to `/usr/local/bin` once (the `.deb` and `.rpm` packages already install it in
+`/usr/bin`):
+
+```sh
+sudo ~/.local/bin/nobusy
+sudo install -m 755 ~/.local/bin/nobusy /usr/local/bin/nobusy
+```
+
 nobusy never escalates privileges by itself: it won't call `sudo`, and you can only close
 the processes your user is allowed to signal.
 
 ## How it works
 
 - Reads `/proc` directly (`/proc/net/tcp*`, `/proc/net/udp*`, `/proc/<pid>/…`). It never runs
-  `ss`, `lsof`, `netstat` or `fuser`.
+  `ss`, `lsof`, `netstat`, `fuser`, `systemctl` or `docker`: services and containers come
+  from `/proc/<pid>/cgroup`.
 - Refreshes every second; the selection follows the port, not the row.
 - CPU is derived from the difference in clock ticks between two samples, RAM is the resident
   set; each series keeps the last 60 points.

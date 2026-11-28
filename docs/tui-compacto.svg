@@ -11,7 +11,7 @@
 <text x="84.8" y="54.1" fill="#f374b3" font-weight="700" textLength="8.6" lengthAdjust="spacingAndGlyphs">u</text>
 <text x="93.4" y="54.1" fill="#f7739c" font-weight="700" textLength="8.6" lengthAdjust="spacingAndGlyphs">s</text>
 <text x="102.0" y="54.1" fill="#fb7185" font-weight="700" textLength="8.6" lengthAdjust="spacingAndGlyphs">y</text>
-<text x="110.6" y="54.1" fill="#64748b" textLength="68.8" lengthAdjust="spacingAndGlyphs">  v0.1.0</text>
+<text x="110.6" y="54.1" fill="#64748b" textLength="68.8" lengthAdjust="spacingAndGlyphs">  v0.2.0</text>
 <text x="179.4" y="54.1" fill="#334155" textLength="60.2" lengthAdjust="spacingAndGlyphs"> ───── </text>
 <text x="239.6" y="54.1" fill="#34d399" textLength="17.2" lengthAdjust="spacingAndGlyphs">● </text>
 <text x="256.8" y="54.1" fill="#e2e8f0" textLength="60.2" lengthAdjust="spacingAndGlyphs">en vivo</text>
@@ -19,7 +19,7 @@
 <text x="360.0" y="54.1" fill="#334155" textLength="60.2" lengthAdjust="spacingAndGlyphs"> ───── </text>
 <text x="420.2" y="54.1" fill="#64748b" textLength="94.6" lengthAdjust="spacingAndGlyphs">X11 · kitty</text>
 <text x="514.8" y="54.1" fill="#334155" textLength="34.4" lengthAdjust="spacingAndGlyphs"> ── </text>
-<text x="549.2" y="54.1" fill="#94a3b8" textLength="43.0" lengthAdjust="spacingAndGlyphs">20:28</text>
+<text x="549.2" y="54.1" fill="#94a3b8" textLength="43.0" lengthAdjust="spacingAndGlyphs">22:59</text>
 <text x="592.2" y="54.1" fill="#334155" textLength="25.8" lengthAdjust="spacingAndGlyphs"> ─╮</text>
 <text x="16.0" y="73.1" fill="#334155" textLength="8.6" lengthAdjust="spacingAndGlyphs">│</text>
 <text x="33.2" y="73.1" fill="#f275bf" textLength="17.2" lengthAdjust="spacingAndGlyphs">╭ </text>
@@ -56,7 +56,7 @@
 <text x="256.8" y="130.1" fill="#e2e8f0" font-weight="700" textLength="146.2" lengthAdjust="spacingAndGlyphs">node             </text>
 <text x="411.6" y="130.1" fill="#94a3b8" textLength="51.6" lengthAdjust="spacingAndGlyphs">4242  </text>
 <text x="471.8" y="130.1" fill="#34d399" textLength="60.2" lengthAdjust="spacingAndGlyphs">● LOCAL</text>
-<text x="540.6" y="130.1" fill="#64748b" textLength="43.0" lengthAdjust="spacingAndGlyphs">18:28</text>
+<text x="540.6" y="130.1" fill="#64748b" textLength="43.0" lengthAdjust="spacingAndGlyphs">20:59</text>
 <text x="592.2" y="130.1" fill="#f275bf" textLength="8.6" lengthAdjust="spacingAndGlyphs">│</text>
 <text x="609.4" y="130.1" fill="#334155" textLength="8.6" lengthAdjust="spacingAndGlyphs">│</text>
 <text x="16.0" y="149.1" fill="#334155" textLength="8.6" lengthAdjust="spacingAndGlyphs">│</text>
@@ -66,7 +66,7 @@
 <text x="256.8" y="149.1" fill="#e2e8f0" textLength="146.2" lengthAdjust="spacingAndGlyphs">vite             </text>
 <text x="411.6" y="149.1" fill="#94a3b8" textLength="51.6" lengthAdjust="spacingAndGlyphs">4310  </text>
 <text x="471.8" y="149.1" fill="#fbbf24" textLength="60.2" lengthAdjust="spacingAndGlyphs">▲ RED  </text>
-<text x="540.6" y="149.1" fill="#64748b" textLength="43.0" lengthAdjust="spacingAndGlyphs">19:28</text>
+<text x="540.6" y="149.1" fill="#64748b" textLength="43.0" lengthAdjust="spacingAndGlyphs">21:59</text>
 <text x="592.2" y="149.1" fill="#f275bf" textLength="8.6" lengthAdjust="spacingAndGlyphs">│</text>
 <text x="609.4" y="149.1" fill="#334155" textLength="8.6" lengthAdjust="spacingAndGlyphs">│</text>
 <text x="16.0" y="168.1" fill="#334155" textLength="8.6" lengthAdjust="spacingAndGlyphs">│</text>
@@ -76,7 +76,7 @@
 <text x="256.8" y="168.1" fill="#e2e8f0" textLength="146.2" lengthAdjust="spacingAndGlyphs">postgres         </text>
 <text x="411.6" y="168.1" fill="#94a3b8" textLength="51.6" lengthAdjust="spacingAndGlyphs">900   </text>
 <text x="471.8" y="168.1" fill="#34d399" textLength="60.2" lengthAdjust="spacingAndGlyphs">● LOCAL</text>
-<text x="540.6" y="168.1" fill="#64748b" textLength="43.0" lengthAdjust="spacingAndGlyphs">14:28</text>
+<text x="540.6" y="168.1" fill="#64748b" textLength="43.0" lengthAdjust="spacingAndGlyphs">16:59</text>
 <text x="592.2" y="168.1" fill="#f275bf" textLength="8.6" lengthAdjust="spacingAndGlyphs">│</text>
 <text x="609.4" y="168.1" fill="#334155" textLength="8.6" lengthAdjust="spacingAndGlyphs">│</text>
 <text x="16.0" y="187.1" fill="#334155" textLength="8.6" lengthAdjust="spacingAndGlyphs">│</text>
@@ -86,7 +86,7 @@
 <text x="256.8" y="187.1" fill="#e2e8f0" textLength="146.2" lengthAdjust="spacingAndGlyphs">redis-server     </text>
 <text x="411.6" y="187.1" fill="#94a3b8" textLength="51.6" lengthAdjust="spacingAndGlyphs">1175  </text>
 <text x="471.8" y="187.1" fill="#34d399" textLength="60.2" lengthAdjust="spacingAndGlyphs">● LOCAL</text>
-<text x="540.6" y="187.1" fill="#64748b" textLength="43.0" lengthAdjust="spacingAndGlyphs">15:28</text>
+<text x="540.6" y="187.1" fill="#64748b" textLength="43.0" lengthAdjust="spacingAndGlyphs">17:59</text>
 <text x="592.2" y="187.1" fill="#f275bf" textLength="8.6" lengthAdjust="spacingAndGlyphs">│</text>
 <text x="609.4" y="187.1" fill="#334155" textLength="8.6" lengthAdjust="spacingAndGlyphs">│</text>
 <text x="16.0" y="206.1" fill="#334155" textLength="8.6" lengthAdjust="spacingAndGlyphs">│</text>
@@ -96,7 +96,7 @@
 <text x="256.8" y="206.1" fill="#e2e8f0" textLength="146.2" lengthAdjust="spacingAndGlyphs">python3          </text>
 <text x="411.6" y="206.1" fill="#94a3b8" textLength="51.6" lengthAdjust="spacingAndGlyphs">5120  </text>
 <text x="471.8" y="206.1" fill="#fbbf24" textLength="60.2" lengthAdjust="spacingAndGlyphs">▲ RED  </text>
-<text x="540.6" y="206.1" fill="#64748b" textLength="43.0" lengthAdjust="spacingAndGlyphs">20:28</text>
+<text x="540.6" y="206.1" fill="#64748b" textLength="43.0" lengthAdjust="spacingAndGlyphs">22:59</text>
 <text x="592.2" y="206.1" fill="#f275bf" textLength="8.6" lengthAdjust="spacingAndGlyphs">│</text>
 <text x="609.4" y="206.1" fill="#334155" textLength="8.6" lengthAdjust="spacingAndGlyphs">│</text>
 <text x="16.0" y="225.1" fill="#334155" textLength="8.6" lengthAdjust="spacingAndGlyphs">│</text>

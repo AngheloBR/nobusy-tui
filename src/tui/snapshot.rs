@@ -448,7 +448,12 @@ mod docs {
         ui::{self, Chrome},
     };
     use crate::{
-        APP_NAME, model::Listener, net::Scope, proc::Usage, report::port_line, sampler::Sampler,
+        APP_NAME, killcmd,
+        model::{Listener, Snapshot},
+        net::Scope,
+        proc::{Usage, kill::fake::ScriptKiller},
+        report::port_line,
+        sampler::Sampler,
     };
 
     /// Un proceso inventado: puerto, programa, pid, usuario, línea de comandos y carpeta.
@@ -682,5 +687,34 @@ mod docs {
             80,
         );
         write("cli.svg", &svg::to_svg(&buf, name));
+
+        // `nobusy kill` con su salida real (el proceso sale al primer vistazo).
+        let mut fotos = vec![snap.clone(), Snapshot::default()].into_iter();
+        let mut collect = || fotos.next().unwrap_or_default();
+        let mut ask = |_: &str| Some(true);
+        let killer = ScriptKiller::new().with_alive(&[false]);
+        let mut env = killcmd::Env {
+            collect: &mut collect,
+            killer: &killer,
+            ask: &mut ask,
+        };
+        let opts = killcmd::Opts {
+            port: 3000,
+            yes: true,
+            force: false,
+            term_wait: Duration::from_secs(5),
+            kill_wait: Duration::from_secs(2),
+        };
+        let mut out = Vec::new();
+        killcmd::run(&opts, &mut env, &mut out).unwrap();
+        let out = String::from_utf8(out).unwrap();
+        let mut lineas: Vec<(String, Color)> = vec![(format!("$ {name} kill 3000 --yes"), TEXT)];
+        lineas.extend(out.lines().map(|l| {
+            let color = if l.starts_with('✓') { OK } else { MUTED };
+            (l.to_owned(), color)
+        }));
+        let refs: Vec<(&str, Color)> = lineas.iter().map(|(t, c)| (t.as_str(), *c)).collect();
+        let buf = shell(&refs, 80);
+        write("cli-kill.svg", &svg::to_svg(&buf, name));
     }
 }
