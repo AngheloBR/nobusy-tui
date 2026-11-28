@@ -18,7 +18,7 @@ no root required.
 
 </div>
 
-The interface is in Spanish. The full documentation, with more detail, is in
+The interface text is in Spanish. A Spanish version of this README is in
 [README.es.md](README.es.md).
 
 ## Highlights
@@ -207,8 +207,8 @@ cargo fmt --check
 cargo test snapshots -- --ignored   # regenerates the screenshots in docs/
 ```
 
-Screenshots are drawn by the same code as the TUI, with made-up data, so they always match
-the app.
+Screenshots are drawn by the same code as the TUI, with made-up data, so they are
+regenerated from the same code.
 
 ## License
 

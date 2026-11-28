@@ -210,8 +210,8 @@ cargo fmt --check
 cargo test snapshots -- --ignored   # regenera las capturas de docs/
 ```
 
-Las capturas salen del mismo código que dibuja la TUI, con datos inventados, así que siempre
-coinciden con la app.
+Las capturas salen del mismo código que dibuja la TUI, con datos inventados, así que se
+regeneran desde el mismo código.
 
 ## Licencia
 

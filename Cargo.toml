@@ -9,6 +9,7 @@ repository = "https://github.com/AngheloBR/nobusy-tui"
 description = "See which process holds a port and close it safely: a live TUI for listening TCP/UDP sockets"
 keywords = ["port", "tui", "network", "process", "kill"]
 categories = ["command-line-utilities"]
+exclude = ["handoff-*.md", "/vault/", "/.superpowers/", "/docs/superpowers/"]
 
 [[bin]]
 name = "nobusy"
@@ -30,3 +31,41 @@ rustix = { version = "1.1.6", features = ["process", "param"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 signal-hook = "0.4.6"
+
+# ── Paquetes .deb / .rpm (los genera el workflow de release) ─────────────────
+# El binario es estático (musl): no depende de ninguna librería del sistema.
+# `notify-send` es opcional (aviso de "esperar libre"): se recomienda, no se exige.
+
+[package.metadata.deb]
+name = "nobusy-tui"
+maintainer = "AngheloBR <182365321+AngheloBR@users.noreply.github.com>"
+copyright = "2026, AngheloBR"
+section = "utils"
+priority = "optional"
+recommends = "libnotify-bin"
+extended-description = """\
+Muestra qué proceso ocupa cada puerto en escucha (TCP y UDP, IPv4 e IPv6) y \
+permite cerrarlo: SIGTERM primero y, si no responde, SIGKILL con confirmación. \
+Lee /proc directamente: sin dependencias ni red, ni ss, lsof o netstat."""
+assets = [
+    ["target/release/nobusy", "usr/bin/", "755"],
+    ["README.md", "usr/share/doc/nobusy-tui/README.md", "644"],
+    ["README.es.md", "usr/share/doc/nobusy-tui/README.es.md", "644"],
+    ["LICENSE-MIT", "usr/share/doc/nobusy-tui/", "644"],
+    ["LICENSE-APACHE", "usr/share/doc/nobusy-tui/", "644"],
+]
+
+[package.metadata.generate-rpm]
+auto-req = "no"
+name = "nobusy-tui"
+summary = "See which process holds a port and close it"
+assets = [
+    { source = "target/release/nobusy", dest = "/usr/bin/nobusy", mode = "755" },
+    { source = "README.md", dest = "/usr/share/doc/nobusy-tui/README.md", mode = "644", doc = true },
+    { source = "README.es.md", dest = "/usr/share/doc/nobusy-tui/README.es.md", mode = "644", doc = true },
+    { source = "LICENSE-MIT", dest = "/usr/share/licenses/nobusy-tui/LICENSE-MIT", mode = "644", doc = true },
+    { source = "LICENSE-APACHE", dest = "/usr/share/licenses/nobusy-tui/LICENSE-APACHE", mode = "644", doc = true },
+]
+
+[package.metadata.generate-rpm.recommends]
+libnotify = "*"
