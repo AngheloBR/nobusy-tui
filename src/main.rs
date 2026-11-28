@@ -1,5 +1,7 @@
 #[allow(dead_code, unused_imports)] // se usa a partir de la Task 5
 mod net;
+#[allow(dead_code, unused_imports)] // se usa a partir de la Task 5
+mod proc;
 #[allow(dead_code)] // se usa a partir de la Task 5
 mod services;
 #[cfg(test)]
