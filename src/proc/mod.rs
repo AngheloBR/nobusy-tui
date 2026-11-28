@@ -102,6 +102,7 @@ mod tests {
         assert_eq!(i.cmdline, "node server.js --port 3000");
         assert_eq!(i.cwd.as_deref(), Some(Path::new("/home/u/app")));
         assert_eq!(i.uid, 1000);
+        assert_eq!(i.starttime, 250_050);
         // 250050 ticks a 100 Hz = 2500,5 s
         let esperado = jiff::Timestamp::new(BOOT + 2500, 500_000_000).unwrap();
         assert_eq!(i.started, Some(esperado));

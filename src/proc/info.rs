@@ -14,6 +14,8 @@ pub struct ProcInfo {
     pub cwd: Option<PathBuf>,
     pub uid: u32,
     pub started: Option<Timestamp>,
+    /// Instante de arranque en ticks crudos (campo 22 de `stat`): identifica al proceso.
+    pub starttime: u64,
 }
 
 /// Uso acumulado de un proceso.
@@ -78,6 +80,7 @@ pub fn info(proc_root: &Path, pid: u32, boot: Option<Timestamp>, hz: u64) -> Opt
         cwd: fs::read_link(dir.join("cwd")).ok(),
         uid,
         started,
+        starttime,
     })
 }
 

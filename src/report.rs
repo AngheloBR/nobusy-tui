@@ -110,6 +110,7 @@ mod tests {
                 cwd: Some(PathBuf::from("/home/anghelo/app")),
                 uid: 1000,
                 started: None,
+                starttime: 1,
             },
             conns: 0,
         }
@@ -121,6 +122,7 @@ mod tests {
             proto,
             addr,
             port,
+            inode: u64::from(port),
             scope: crate::net::scope(addr),
             uid,
             user: match uid {

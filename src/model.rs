@@ -22,6 +22,8 @@ pub struct Listener {
     pub proto: Proto,
     pub addr: IpAddr,
     pub port: u16,
+    /// Inodo del socket: distingue sockets con la misma dirección (SO_REUSEPORT).
+    pub inode: u64,
     pub scope: Scope,
     pub uid: u32,
     pub user: Option<String>,
@@ -31,8 +33,9 @@ pub struct Listener {
 }
 
 impl Listener {
-    pub fn key(&self) -> (u16, Proto, IpAddr) {
-        (self.port, self.proto, self.addr)
+    /// Clave única de un listener: el inodo desempata sockets con la misma dirección.
+    pub fn key(&self) -> (u16, Proto, IpAddr, u64) {
+        (self.port, self.proto, self.addr, self.inode)
     }
 }
 
@@ -106,6 +109,7 @@ pub fn collect(proc_root: &Path, passwd: &str) -> Snapshot {
                 proto: s.proto,
                 addr: s.local.ip(),
                 port,
+                inode: s.inode,
                 scope: net::scope(s.local.ip()),
                 uid: s.uid,
                 user: proc::user_name(passwd, s.uid),
@@ -275,6 +279,18 @@ mod tests {
         ordenadas.sort();
         assert_eq!(claves, ordenadas);
         assert_eq!(claves[0].0, 22);
+    }
+
+    #[test]
+    fn claves_unicas_con_sockets_que_comparten_direccion() {
+        // SO_REUSEPORT: dos sockets en 0.0.0.0:5353 con distinto inodo.
+        let dos = "   0: 00000000:14E9 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 501 1 0000000000000000 100 0 0 10 0\n   1: 00000000:14E9 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 502 1 0000000000000000 100 0 0 10 0\n";
+        let t = arbol("model-reuseport", dos, None);
+        let snap = collect(t.path(), PASSWD);
+        let claves: Vec<_> = snap.listeners.iter().map(Listener::key).collect();
+        assert_eq!(claves.len(), 2);
+        assert_ne!(claves[0], claves[1]);
+        assert!(claves[0] < claves[1]);
     }
 
     #[test]

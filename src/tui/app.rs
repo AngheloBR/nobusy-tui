@@ -114,7 +114,7 @@ pub struct App {
     pub quit: bool,
     /// Posición de la selección dentro de `visible()`.
     pub index: usize,
-    selected_key: Option<(u16, Proto, IpAddr)>,
+    selected_key: Option<(u16, Proto, IpAddr, u64)>,
     toast: Option<Toast>,
     last_refresh: Instant,
     hz: u64,
@@ -431,7 +431,8 @@ impl App {
         let ports = self.snap.ports_of(pid);
         self.modal = Some(Modal::Confirm {
             pid,
-            identity: self.killer.identity(pid),
+            // Lo que el usuario vio en pantalla, no lo que haya ahora en ese pid.
+            identity: Some(owner.info.starttime),
             comm: owner.info.comm,
             ports,
             sig,
@@ -458,11 +459,32 @@ impl App {
     /// El proceso original ya salió (su pid, si existe, es de otro): no se envía nada.
     fn already_closed(&mut self, comm: &str, ports: &[u16], now: Instant) {
         self.refresh(now);
-        self.say(
-            format!("✓ {} · {comm} ya había cerrado", libres(ports)),
-            Level::Ok,
-            now,
-        );
+        let ocupados = self.ocupados(ports);
+        if ocupados.is_empty() {
+            self.say(
+                format!("✓ {} · {comm} ya había cerrado", libres(ports)),
+                Level::Ok,
+                now,
+            );
+        } else {
+            self.say(
+                format!(
+                    "{comm} ya había cerrado, pero {}",
+                    siguen_ocupados(&ocupados)
+                ),
+                Level::Warn,
+                now,
+            );
+        }
+    }
+
+    /// Los `ports` que la foto actual aún tiene en escucha.
+    fn ocupados(&self, ports: &[u16]) -> Vec<u16> {
+        ports
+            .iter()
+            .copied()
+            .filter(|&p| !self.snap.by_port(p).is_empty())
+            .collect()
     }
 
     fn start_close(&mut self, pid: u32, comm: String, ports: Vec<u16>, sig: Sig, now: Instant) {
@@ -522,11 +544,7 @@ impl App {
                     Sig::Term => "cerró limpio",
                     Sig::Kill => "forzado",
                 };
-                let ocupados: Vec<u16> = ports
-                    .iter()
-                    .copied()
-                    .filter(|&p| !self.snap.by_port(p).is_empty())
-                    .collect();
+                let ocupados = self.ocupados(&ports);
                 if ocupados.is_empty() {
                     let texto = format!(
                         "✓ {} · {comm} {como} en {:.1}s",
@@ -671,6 +689,7 @@ pub mod tests_support {
             proto: Proto::Tcp,
             addr,
             port,
+            inode: u64::from(port),
             scope,
             uid,
             user: None,
@@ -683,6 +702,8 @@ pub mod tests_support {
                     cwd: None,
                     uid,
                     started: None,
+                    // Coincide con la identidad por defecto de `ScriptKiller`.
+                    starttime: 1,
                 },
                 conns: 0,
             }),
@@ -744,6 +765,26 @@ mod tests {
         assert!(app.tick(now + REFRESH));
         assert_eq!(puertos(&app), vec![22, 3000, 8080]);
         assert_eq!(app.selected().unwrap().port, 8080);
+    }
+
+    #[test]
+    fn seleccion_distingue_sockets_con_misma_direccion() {
+        // SO_REUSEPORT: mismo puerto, protocolo y dirección; cambian inodo y proceso.
+        let mut a = node(5353);
+        a.inode = 10;
+        a.owner.as_mut().unwrap().info.pid = 100;
+        let mut b = node(5353);
+        b.inode = 20;
+        b.owner.as_mut().unwrap().info.pid = 200;
+        let (mut app, _s, _k, _r, now) = app(vec![a, b]);
+        pulsa(&mut app, now, &[KeyCode::Down]);
+        assert_eq!(app.index, 1);
+        assert_eq!(app.sampler.as_ref().unwrap().pid(), 200);
+        assert!(app.tick(now + REFRESH));
+        assert_eq!(app.index, 1);
+        let o = app.selected().unwrap().owner.as_ref().unwrap();
+        assert_eq!(o.info.pid, 200);
+        assert_eq!(app.sampler.as_ref().unwrap().pid(), 200);
     }
 
     #[test]
@@ -944,11 +985,12 @@ mod tests {
     #[test]
     fn confirmar_no_cierra_pid_reutilizado() {
         for tecla in ['k', 'K'] {
-            let (mut app, _s, killer, _r, now) = app(vec![node(3000)]);
+            let (mut app, snap, killer, _r, now) = app(vec![node(3000)]);
             pulsa(&mut app, now, &[KeyCode::Char(tecla)]);
             assert!(matches!(app.modal, Some(Modal::Confirm { .. })));
             // El original sale y otro proceso hereda el pid mientras se confirma.
             killer.set_identity(Some(2));
+            snap.borrow_mut().listeners.clear();
             app.tick(now + REFRESH);
             pulsa(&mut app, now + REFRESH, &[KeyCode::Enter]);
             assert!(killer.sent().is_empty(), "tecla {tecla}");
@@ -959,6 +1001,35 @@ mod tests {
                 (Level::Ok, "✓ puerto 3000 libre · node ya había cerrado")
             );
         }
+    }
+
+    #[test]
+    fn ya_habia_cerrado_pero_el_puerto_sigue_ocupado() {
+        // Otro proceso retomó el 3000: no se promete "libre".
+        let (mut app, _s, killer, _r, now) = app(vec![node(3000), node(3001)]);
+        pulsa(&mut app, now, &[KeyCode::Char('k')]);
+        killer.set_identity(Some(2));
+        pulsa(&mut app, now, &[KeyCode::Enter]);
+        assert!(killer.sent().is_empty());
+        let t = app.toast(now).unwrap();
+        assert_eq!(
+            (t.level, t.text.as_str()),
+            (
+                Level::Warn,
+                "node ya había cerrado, pero los puertos 3000, 3001 siguen ocupados"
+            )
+        );
+    }
+
+    #[test]
+    fn identidad_es_la_que_vio_el_usuario() {
+        // El pid cambia de dueño entre el último refresco y la `k`: la identidad
+        // del diálogo sale de lo que la pantalla mostraba, no de lo que hay ahora.
+        let (mut app, _s, killer, _r, now) = app(vec![node(3000)]);
+        killer.set_identity(Some(2));
+        pulsa(&mut app, now, &[KeyCode::Char('k'), KeyCode::Enter]);
+        assert!(killer.sent().is_empty());
+        assert!(app.modal.is_none());
     }
 
     #[test]
@@ -1058,13 +1129,14 @@ mod tests {
 
     #[test]
     fn forzar_usa_escalate_y_respeta_identidad() {
-        let (mut app, _s, killer, _r, now) = app(vec![node(3000)]);
+        let (mut app, snap, killer, _r, now) = app(vec![node(3000)]);
         let killer = killer.with_alive(&[true]);
         pulsa(&mut app, now, &[KeyCode::Char('k'), KeyCode::Enter]);
         app.tick(now + TERM_WAIT);
         assert!(matches!(app.modal, Some(Modal::OfferForce { .. })));
-        // El pid cambió de dueño mientras se mostraba el aviso.
+        // El pid cambió de dueño mientras se mostraba el aviso y el puerto quedó libre.
         killer.set_identity(Some(2));
+        snap.borrow_mut().listeners.clear();
         pulsa(&mut app, now + TERM_WAIT, &[KeyCode::Enter]);
         assert_eq!(killer.sent(), vec![(4242, Sig::Term)]);
         assert!(app.modal.is_none());
