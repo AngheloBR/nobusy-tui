@@ -174,6 +174,16 @@ impl Closer {
         })
     }
 
+    /// Tiempo transcurrido desde que se envió la señal.
+    pub fn elapsed(&self, now: Instant) -> Duration {
+        now.saturating_duration_since(self.started)
+    }
+
+    /// Plazo que se espera a que el proceso salga.
+    pub fn wait(&self) -> Duration {
+        self.wait
+    }
+
     /// `true` si el pid sigue siendo el proceso original (misma identidad).
     fn is_original(&self, k: &dyn Killer) -> bool {
         self.identity.is_some() && k.identity(self.pid) == self.identity
