@@ -79,7 +79,7 @@ mod tests {
             &t,
             4242,
             "no) (de",
-            b"node\0server.js\0--port\03000\0",
+            b"node\0server.js\0--port\x003000\0",
             1000,
         );
         let boot = boot_time(t.path());
@@ -122,6 +122,43 @@ mod tests {
     fn info_de_pid_inexistente_es_none() {
         let t = TestDir::new("info-none");
         assert!(info(t.path(), 31337, None, 100).is_none());
+    }
+
+    #[test]
+    fn info_sin_status_es_none() {
+        let t = TestDir::new("info-nostatus");
+        fake_proc(&t, 7, "x", b"x\0", 1000);
+        fs::remove_file(t.path().join("7/status")).unwrap();
+        assert!(info(t.path(), 7, None, 100).is_none());
+    }
+
+    #[test]
+    fn info_sin_linea_uid_es_none() {
+        let t = TestDir::new("info-nouid");
+        fake_proc(&t, 7, "x", b"x\0", 1000);
+        fs::write(t.path().join("7/status"), "Name:\tx\nVmRSS:\t 10 kB\n").unwrap();
+        assert!(info(t.path(), 7, None, 100).is_none());
+    }
+
+    #[test]
+    fn usage_sin_status_es_none() {
+        let t = TestDir::new("usage-nostatus");
+        fake_proc(&t, 7, "x", b"x\0", 1000);
+        fs::remove_file(t.path().join("7/status")).unwrap();
+        assert!(usage(t.path(), 7).is_none());
+    }
+
+    #[test]
+    fn usage_sin_vmrss_es_cero() {
+        let t = TestDir::new("usage-kthread");
+        fake_proc(&t, 2, "kthreadd", b"", 0);
+        fs::write(
+            t.path().join("2/status"),
+            "Name:\tkthreadd\nUid:\t0\t0\t0\t0\n",
+        )
+        .unwrap();
+        let u = usage(t.path(), 2).unwrap();
+        assert_eq!((u.cpu_ticks, u.rss_bytes), (150, 0));
     }
 
     #[test]

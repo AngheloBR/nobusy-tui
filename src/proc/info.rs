@@ -6,6 +6,7 @@ use std::{
 use jiff::{SignedDuration, Timestamp};
 
 /// Datos estáticos de un proceso.
+#[derive(Debug, Clone, PartialEq)]
 pub struct ProcInfo {
     pub pid: u32,
     pub comm: String,
@@ -16,6 +17,7 @@ pub struct ProcInfo {
 }
 
 /// Uso acumulado de un proceso.
+#[derive(Debug, Clone, PartialEq)]
 pub struct Usage {
     pub cpu_ticks: u64,
     pub rss_bytes: u64,
@@ -38,7 +40,7 @@ pub fn boot_time(proc_root: &Path) -> Option<Timestamp> {
     Timestamp::from_second(secs).ok()
 }
 
-/// Información del proceso; `None` si `<pid>/stat` no existe o no se entiende.
+/// Información del proceso; `None` si `stat` o `status` (con su `Uid:`) no se pueden leer.
 pub fn info(proc_root: &Path, pid: u32, boot: Option<Timestamp>, hz: u64) -> Option<ProcInfo> {
     let dir = proc_root.join(pid.to_string());
     let stat = fs::read_to_string(dir.join("stat")).ok()?;
@@ -57,17 +59,15 @@ pub fn info(proc_root: &Path, pid: u32, boot: Option<Timestamp>, hz: u64) -> Opt
         args.join(" ")
     };
 
-    let uid = fs::read_to_string(dir.join("status"))
-        .ok()
-        .and_then(|s| {
-            s.lines()
-                .find_map(|l| l.strip_prefix("Uid:"))?
-                .split_whitespace()
-                .next()?
-                .parse()
-                .ok()
-        })
-        .unwrap_or(0);
+    // Sin uid fiable no se inventa uno (0 sería root): el proceso se descarta.
+    let status = fs::read_to_string(dir.join("status")).ok()?;
+    let uid: u32 = status
+        .lines()
+        .find_map(|l| l.strip_prefix("Uid:"))?
+        .split_whitespace()
+        .next()?
+        .parse()
+        .ok()?;
 
     let started = boot.and_then(|b| started_at(b, starttime, hz));
 
@@ -88,16 +88,13 @@ pub fn usage(proc_root: &Path, pid: u32) -> Option<Usage> {
     let (_, rest) = split_stat(&stat)?;
     let utime: u64 = rest.get(11)?.parse().ok()?;
     let stime: u64 = rest.get(12)?.parse().ok()?;
-    let rss_kb: u64 = fs::read_to_string(dir.join("status"))
-        .ok()
-        .and_then(|s| {
-            s.lines()
-                .find_map(|l| l.strip_prefix("VmRSS:"))?
-                .split_whitespace()
-                .next()?
-                .parse()
-                .ok()
-        })
+    // Si `status` no se puede leer es un error; si solo falta VmRSS (hilos del
+    // kernel) el RSS es 0.
+    let status = fs::read_to_string(dir.join("status")).ok()?;
+    let rss_kb: u64 = status
+        .lines()
+        .find_map(|l| l.strip_prefix("VmRSS:"))
+        .and_then(|v| v.split_whitespace().next()?.parse().ok())
         .unwrap_or(0);
     Some(Usage {
         cpu_ticks: utime + stime,
