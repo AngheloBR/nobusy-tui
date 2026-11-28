@@ -1,6 +1,6 @@
-// `allow(dead_code)`: TestDir aún no lo usa ningún test; se quita al primer uso.
+#[allow(dead_code, unused_imports)] // se usa a partir de la Task 5
+mod net;
 #[cfg(test)]
-#[allow(dead_code)]
 mod testdir;
 
 /// Nombre único del programa: rutas, título y textos derivan de aquí.
